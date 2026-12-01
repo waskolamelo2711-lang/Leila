@@ -10,7 +10,7 @@ Subject: [PATCH] Leila: keep a real VRAM safety margin for texture uploads
 diff --git a/crates/victory-gpu/src/resource.rs b/crates/victory-gpu/src/resource.rs
 --- a/crates/victory-gpu/src/resource.rs
 +++ b/crates/victory-gpu/src/resource.rs
-@@ -1964,6 +1964,12 @@ fn room(memory: Option<[u64; 4]>) -> bool {
+@@ -1889,8 +1889,12 @@ fn room(memory: Option<[u64; 4]>) -> bool {
          // world makes in its first frame ([`targets_room_kept`]) counts as
          // used.
          Some([budget, used, ..]) => {
