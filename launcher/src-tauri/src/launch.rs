@@ -118,7 +118,7 @@ fn ensure_controls_file(cfg: &Config) -> std::path::PathBuf {
             "up 08 00\ndown 00 00\nleft 58 00\nright 00 00\nlb 59 00\nrb 00 00\n",
             "ls 26 00\nrs 00 00\nlt 28 00\nrt 00 00\nmove_up 25 00\nmove_down 27 00\n",
             "move_left 51 00\nmove_right 45 00\nlook_up 46 00\nlook_down 10 00\n",
-            "look_left 48 00\nlook_right 04 00\nmouse 1\nsensitivity 1.0\ninvert_y 0\ndeadzone 0.2\"
+            "look_left 48 00\nlook_right 04 00\nmouse 1\nsensitivity 1.0\ninvert_y 0\ndeadzone 0.2\n"
         );
         let _ = std::fs::create_dir_all(path.parent().unwrap_or_else(|| Path::new(".")));
         let _ = std::fs::write(&path, DEFAULT_CONTROLS);
