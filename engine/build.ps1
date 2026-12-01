@@ -32,8 +32,8 @@ try {
 
     # Do not load arbitrary third-party DLLs from %LOCALAPPDATA%\\victory\\mods.
     # This fork ships no mod manager, so silently loading that directory is unnecessary.
-    $mainFile = Join-Path $Work 'apps\\victory\\src\\main.rs'
-    $mainText = Get-Content $mainFile -Raw
+    $mainFile = Join-Path $Work 'apps\victory\src\main.rs'
+    $mainText = (Get-Content $mainFile -Raw).Replace("`r`n", "`n")
     $loadStart = $mainText.IndexOf("#[cfg(windows)]`nfn load_mods()")
     if ($loadStart -lt 0) { throw 'Could not locate Foxhound mod loader for the safe-build patch' }
     $mainText = $mainText.Substring(0, $loadStart) + "#[cfg(windows)]`nfn load_mods() {}`n`n#[cfg(not(windows))]`nfn load_mods() {}`n"
