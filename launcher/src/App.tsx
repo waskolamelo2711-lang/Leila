@@ -14,6 +14,7 @@ import { api, onProgress, onStatus, Options, Progress, Report, Status, View } fr
 import { Library } from "./screens/Library";
 import { Play } from "./screens/Play";
 import { Settings } from "./screens/Settings";
+import { Performance } from "./screens/Performance";
 
 export default function App() {
   const [view, setView] = useState<View | null>(null);
@@ -150,6 +151,8 @@ export default function App() {
                       onCredits={() => setCredits(true)}
                       onOpen={(w) => void api.openFolder(w).catch((e) => setNotice(String(e)))}
                     />
+                  ) : screen === "performance" ? (
+                    <Performance />
                   ) : (
                     <Settings
                       view={view}
