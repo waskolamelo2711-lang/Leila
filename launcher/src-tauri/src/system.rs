@@ -207,8 +207,8 @@ pub fn estimate(specs: &Specs, measured: Option<Measured>) -> Estimate {
             (specs.ram_mb + 512) / 1024
         ));
     }
-    if gpu.vram_mb > 0 && gpu.vram_mb < 8000 {
-        notes.push("Under 8 GB of video memory. Textures will load slower.".into());
+    if gpu.vram_mb > 0 && gpu.vram_mb <= 8192 {
+        notes.push("8 GB or less of video memory. Use the Performance DLSS mode and the low graphics preset to leave room for textures.".into());
     }
     notes.push("Your CPU limits the frame rate more than graphics settings do.".into());
     notes.push("The game runs at 30 fps at most.".into());
@@ -226,7 +226,15 @@ pub fn estimate(specs: &Specs, measured: Option<Measured>) -> Estimate {
     } else {
         ("medium", "series-s")
     };
-    let dlss = if series.is_some() { "quality" } else { "off" };
+    let dlss = if series.is_none() {
+        "off"
+    } else if gpu.vram_mb <= 8192 {
+        "performance"
+    } else if gpu.vram_mb < 11_000 {
+        "balanced"
+    } else {
+        "quality"
+    };
     let (preset, console) = if other_card { ("low", "series-s") } else { (preset, console) };
 
     let (score, label, fps, basis) = if let Some(m) = &measured {
