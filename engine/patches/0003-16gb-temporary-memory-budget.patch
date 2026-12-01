@@ -1,7 +1,7 @@
 diff --git a/crates/victory-gpu/src/texture.rs b/crates/victory-gpu/src/texture.rs
 --- a/crates/victory-gpu/src/texture.rs
 +++ b/crates/victory-gpu/src/texture.rs
-@@ -1,19 +1,44 @@
+@@ -577,19 +577,44 @@
      // A list that recorded an upload or a check holds the staging until it
      // is reset: one only the table holds is named by no list, recorded or
      // running.
@@ -61,7 +61,7 @@ diff --git a/crates/victory-gpu/src/texture.rs b/crates/victory-gpu/src/texture.
 diff --git a/crates/victory-gpu/src/shadow.rs b/crates/victory-gpu/src/shadow.rs
 --- a/crates/victory-gpu/src/shadow.rs
 +++ b/crates/victory-gpu/src/shadow.rs
-@@ -1,20 +1,22 @@
+@@ -1671,20 +1671,22 @@
  fn snapshots_kept() -> usize {
      static MOST: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 -    *MOST.get_or_init(|| std::env::var("VICTORY_SNAPSHOT_POOL").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(1024))
