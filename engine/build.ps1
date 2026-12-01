@@ -13,6 +13,10 @@ if ($base -ne '2602512ada19aed78b202820ac0a9179eeefcfef') {
     throw "Unexpected Foxhound source revision: $base"
 }
 
+if (Test-Path (Join-Path $Work '.git')) {
+    $remote = (git -C $Work remote get-url origin).Trim()
+    if ($remote -ne $upstream) { Remove-Item -Recurse -Force $Work }
+}
 if (-not (Test-Path (Join-Path $Work '.git'))) {
     git clone --quiet --filter=blob:none $upstream $Work
     if ($LASTEXITCODE -ne 0) { throw 'Foxhound source clone failed' }
@@ -25,6 +29,15 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Could not check out Foxhound revision $base" }
     $actual = (git rev-parse HEAD).Trim()
     if ($actual -ne $base) { throw "Source revision mismatch: expected $base, got $actual" }
+
+    # Do not load arbitrary third-party DLLs from %LOCALAPPDATA%\\victory\\mods.
+    # This fork ships no mod manager, so silently loading that directory is unnecessary.
+    $mainFile = Join-Path $Work 'apps\\victory\\src\\main.rs'
+    $mainText = Get-Content $mainFile -Raw
+    $loadStart = $mainText.IndexOf("#[cfg(windows)]`nfn load_mods()")
+    if ($loadStart -lt 0) { throw 'Could not locate Foxhound mod loader for the safe-build patch' }
+    $mainText = $mainText.Substring(0, $loadStart) + "#[cfg(windows)]`nfn load_mods() {}`n`n#[cfg(not(windows))]`nfn load_mods() {}`n"
+    [System.IO.File]::WriteAllText($mainFile, $mainText, [System.Text.UTF8Encoding]::new($false))
 
     cargo build --release --locked -p victory
     if ($LASTEXITCODE -ne 0) { throw 'Foxhound engine build failed' }
