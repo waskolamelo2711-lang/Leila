@@ -35,7 +35,7 @@ const BASE: &[(&str, &str)] = &[
     ("VICTORY_TEXTURE_NO_WAIT", "1"),
     ("VICTORY_TEXTURE_CATCHUP", "0"),
     // Bound texture work per run so the 30 fps target has more CPU time for game submission.
-    ("VICTORY_TEXTURE_STAGE_MS", "8"),
+    ("VICTORY_TEXTURE_STAGE_MS", "16"),
     // Explicitly enable Foxhound's adaptive RAM budgets for this 16 GB PC.
     ("VICTORY_RESIDENCY_LIMITED", "1"),
     // Move PC-memory texture copies back to VRAM when room becomes available.
@@ -49,9 +49,12 @@ const BASE: &[(&str, &str)] = &[
     ("VICTORY_POOL_SMALL", "0"),
     ("VICTORY_TABLED_REREAD", "1"),
     ("VICTORY_QUEUE_HOST_TEXTURES", "0"),
-    // Ryzen 5 5600: five copy workers on 12 logical processors; cap the combined texture pass to 5 ms/frame.
-    ("VICTORY_WIDE_THREADS", "5"),
-    ("VICTORY_TEXSPK_PASS_MS", "5"),
+    // Ryzen 5 5600: four copy workers leave CPU capacity for the game threads.
+    ("VICTORY_WIDE_THREADS", "4"),
+    // Restore the 8 ms texture-pass budget; 5 ms starved the backlog.
+    ("VICTORY_TEXSPK_PASS_MS", "8"),
+    // Let first-scene backlogs drain up to 3x when VRAM and host RAM have room.
+    ("VICTORY_TEXTURE_CATCHUP", "1"),
     ("VICTORY_PASSES_HOT", "1"),
     // Foxhound v0.8.2 submit and memory synchronization optimizations.
     ("VICTORY_SUBMIT_SPLIT", "1"),
