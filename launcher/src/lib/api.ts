@@ -81,6 +81,12 @@ export type Report = {
   };
 };
 
+export type LivePerformance = {
+  available:boolean; logPath:string|null; logAgeSeconds:number|null; fps:number|null; frameMs:number|null;
+  cpuMs:number|null; copyMs:number|null; textureMs:number|null; gpuMs:number|null; copybackMs:number|null; draws:number|null;
+  ramUsedMb:number; ramTotalMb:number; ramAvailableMb:number; textureQueueSlots:number|null; textureQueueDue:number|null;
+  textureQueueWaiting:number|null; textureVramUsedMb:number|null; textureVramBudgetMb:number|null; textureVramLineMb:number|null;
+};
 export type Check = { id: string; name: string; ok: boolean; required: boolean; detail: string; fix: string | null };
 
 export type Progress = { stage: string; label: string; detail: string; current: number; total: number };
@@ -95,6 +101,7 @@ export const api = {
   preset: (name: string) => invoke<Graphics>("preset", { name }),
   recommended: () => invoke<Options>("recommended"),
   report: () => invoke<Report>("system_report"),
+  performance: () => invoke<LivePerformance>("performance_snapshot"),
   prerequisites: () => invoke<Check[]>("prerequisites"),
   fix: (id: string) => invoke<void>("fix", { id }),
   launch: () => invoke<void>("launch"),
