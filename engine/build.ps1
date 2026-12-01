@@ -2,35 +2,40 @@ param(
     [string]$Work = (Join-Path $PSScriptRoot 'work'),
     [string]$Out = (Join-Path $PSScriptRoot '..\launcher\src-tauri\resources\engine')
 )
-$ErrorActionPreference = 'Continue'
+$ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$PSDefaultParameterValues['*:ErrorAction'] = 'Stop'
 
-$upstream = 'https://github.com/trustno1-coder/VIctory-NVIDIA.git'
+# Foxhound v0.8.2, pinned to the commit behind its release tag.
+# Build from source; never download or run a prebuilt engine executable.
+$upstream = 'https://github.com/readmet3xt-lab/foxhound.git'
 $base = (Get-Content (Join-Path $PSScriptRoot 'BASE') -Raw).Trim()
-$patches = Get-ChildItem (Join-Path $PSScriptRoot 'patches') -Filter '*.patch' | Sort-Object Name
+if ($base -ne '2602512ada19aed78b202820ac0a9179eeefcfef') {
+    throw "Unexpected Foxhound source revision: $base"
+}
 
 if (-not (Test-Path (Join-Path $Work '.git'))) {
-    git clone --quiet --filter=blob:none $upstream $Work 2>$null
-    if ($LASTEXITCODE -ne 0) { throw 'clone failed' }
+    git clone --quiet --filter=blob:none $upstream $Work
+    if ($LASTEXITCODE -ne 0) { throw 'Foxhound source clone failed' }
 }
 Push-Location $Work
 try {
-    git fetch --quiet origin $base 2>$null
-    git checkout --quiet -B leila $base 2>$null
-    if ($LASTEXITCODE -ne 0) { throw "could not check out $base" }
-    foreach ($p in $patches) {
-        git -c user.name=leila -c user.email=leila@localhost am --quiet $p.FullName
-        if ($LASTEXITCODE -ne 0) { git am --abort; throw "patch $($p.Name) did not apply" }
-    }
+    git fetch --quiet origin $base
+    if ($LASTEXITCODE -ne 0) { throw "Could not fetch Foxhound revision $base" }
+    git checkout --quiet --detach $base
+    if ($LASTEXITCODE -ne 0) { throw "Could not check out Foxhound revision $base" }
+    $actual = (git rev-parse HEAD).Trim()
+    if ($actual -ne $base) { throw "Source revision mismatch: expected $base, got $actual" }
+
     cargo build --release --locked -p victory
-    if ($LASTEXITCODE -ne 0) { throw 'engine build failed' }
+    if ($LASTEXITCODE -ne 0) { throw 'Foxhound engine build failed' }
+
     New-Item -ItemType Directory -Force $Out | Out-Null
     Copy-Item 'target\release\victory.exe' (Join-Path $Out 'victory.exe') -Force
     Copy-Item 'LICENSE' (Join-Path $Out 'LICENSE.txt') -Force
 }
 finally { Pop-Location }
 
+# AMD FidelityFX files are optional; retain the upstream SHA-256 checks.
 $fsrTag = 'v2.4.0'
 $fsrBase = "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/$fsrTag/Kits/FidelityFX"
 $fsr = [ordered]@{
@@ -51,4 +56,4 @@ Invoke-WebRequest -Uri "$fsrBase/docs/license.md" -OutFile (Join-Path $fsrDir 'L
 $hash = (Get-FileHash (Join-Path $Out 'victory.exe') -Algorithm SHA256).Hash.ToLower()
 $translator = & (Join-Path $PSScriptRoot 'translator-key.ps1') -Source $Work
 Set-Content -Path (Join-Path $Out 'engine.txt') -Value "$base`n$hash`n$translator" -NoNewline
-Write-Host "Engine ready in $((Resolve-Path $Out).Path)"
+Write-Host "Foxhound engine ready in $((Resolve-Path $Out).Path)"
