@@ -4,13 +4,13 @@ Date: Tue, 1 Dec 2026 18:00:00 +0000
 Subject: [PATCH] Leila: exclude resting texture pieces from available VRAM
 
 ---
- crates/victory-gpu/src/pool.rs | 13 ++++++++++---
- 1 file changed, 10 insertions(+), 3 deletions(-)
+ crates/victory-gpu/src/pool.rs | 12 ++++++++++--
+ 1 file changed, 10 insertions(+), 2 deletions(-)
 
 diff --git a/crates/victory-gpu/src/pool.rs b/crates/victory-gpu/src/pool.rs
 --- a/crates/victory-gpu/src/pool.rs
 +++ b/crates/victory-gpu/src/pool.rs
-@@ -741,6 +741,8 @@ struct Pool<B> {
+@@ -196,6 +196,8 @@ struct Pool<B> {
      blocks: Vec<Option<Block<B>>>,
      /// Pieces given back, and when each may be used again.
      resting: VecDeque<(u64, Piece)>,
@@ -18,36 +18,34 @@ diff --git a/crates/victory-gpu/src/pool.rs b/crates/victory-gpu/src/pool.rs
 +    resting_bytes: u64,
      /// The empty blocks it was last told to keep, and the most it keeps.
      spare: usize,
-@@ -751,7 +753,7 @@ impl<B: Clone> Pool<B> {
+@@ -205,7 +207,7 @@ impl<B: Clone> Pool<B> {
      const fn new(most: usize) -> Pool<B> {
 -        Pool { blocks: Vec::new(), resting: VecDeque::new(), spare: 0, most, retry_growth_at: 0 }
 +        Pool { blocks: Vec::new(), resting: VecDeque::new(), resting_bytes: 0, spare: 0, most, retry_growth_at: 0 }
      }
-@@ -11918,7 +11920,8 @@ impl<B: Clone> Pool<B> {
+@@ -304,6 +306,7 @@ impl<B: Clone> Pool<B> {
      fn give(&mut self, piece: Piece, now: u64) {
-+        self.resting_bytes += piece.len;
++        self.resting_bytes = self.resting_bytes.saturating_add(piece.len);
          self.resting.push_back((now + REST, piece));
      }
-@@ -11943,6 +11946,7 @@ impl<B: Clone> Pool<B> {
+@@ -317,6 +320,7 @@ impl<B: Clone> Pool<B> {
          {
              self.resting.pop_front();
 +            self.resting_bytes = self.resting_bytes.saturating_sub(piece.len);
              if let Some(block) = self.blocks[piece.block].as_mut() {
                  block.free.give(piece.start, piece.len);
-@@ -14970,8 +14974,9 @@ static HELD: AtomicU64 = AtomicU64::new(0);
- /// by us that new textures take first.
- pub(crate) fn texture_room() -> u64 {
+@@ -406,8 +410,9 @@ pub(crate) fn texture_room() -> u64 {
 -    (lock(&TEXTURES).blocks() as u64 * BLOCK).saturating_sub(HELD.load(Ordering::Relaxed))
 +    let pool = lock(&TEXTURES);
 +    (pool.blocks() as u64 * BLOCK)
 +        .saturating_sub(HELD.load(Ordering::Relaxed))
 +        .saturating_sub(pool.resting_bytes)
  }
-@@ -19080,6 +19085,7 @@ mod tests {
+@@ -914,6 +919,7 @@ mod tests {
          pool.give(given, 0);
 +        assert_eq!(pool.resting_bytes, 1 << 20);
          let c = pool.census();
-@@ -19088,6 +19094,7 @@ mod tests {
+@@ -918,6 +924,7 @@ mod tests {
          pool.reclaim(REST, 2, false);
 +        assert_eq!(pool.resting_bytes, 0);
          let c = pool.census();
