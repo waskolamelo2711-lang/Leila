@@ -50,6 +50,13 @@ try {
     $forkResidency = Join-Path $PSScriptRoot 'overrides\crates\victory-gpu\src\residency.rs'
     Copy-Item $forkResidency $upstreamResidency -Force
 
+    # Apply the small, reviewable 8 GiB adapter streaming-budget patch.
+    $drawPatch = Join-Path $PSScriptRoot 'patches\0002-8gb-vram-staging-budget.patch'
+    git apply --check $drawPatch
+    if ($LASTEXITCODE -ne 0) { throw 'Foxhound 8 GB VRAM patch does not apply cleanly' }
+    git apply $drawPatch
+    if ($LASTEXITCODE -ne 0) { throw 'Could not apply the Foxhound 8 GB VRAM patch' }
+
     cargo build --release --locked -p victory
     if ($LASTEXITCODE -ne 0) { throw 'Foxhound engine build failed' }
 
