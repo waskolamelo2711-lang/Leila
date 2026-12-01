@@ -33,7 +33,6 @@ const BASE: &[(&str, &str)] = &[
     ("VICTORY_TEXTURE_POOL", "1"),
     ("VICTORY_RIPE_BLOCKS", "0"),
     ("VICTORY_TEXTURE_NO_WAIT", "1"),
-    ("VICTORY_TEXTURE_CATCHUP", "0"),
     // Bound texture work per run so the 30 fps target has more CPU time for game submission.
     ("VICTORY_TEXTURE_STAGE_MS", "16"),
     // Explicitly enable Foxhound's adaptive RAM budgets for this 16 GB PC.
