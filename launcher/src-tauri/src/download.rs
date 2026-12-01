@@ -16,6 +16,8 @@ pub const STREAMLINE_FILES: [&str; 8] = [
 pub const VC_REDIST: &str = "https://aka.ms/vs/17/release/vc_redist.x64.exe";
 
 const CHUNK: u64 = 4 * 1024 * 1024;
+// NVIDIA's pinned x64 release asset. A changed asset must be reviewed deliberately.
+const STREAMLINE_ARCHIVE_SIZE: u64 = 276_016_170;
 
 pub fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
@@ -46,22 +48,49 @@ impl<'a> Remote<'a> {
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.parse::<u64>().ok())
             .ok_or("the server did not say how big the file is")?;
+        if len != STREAMLINE_ARCHIVE_SIZE {
+            return Err(format!("NVIDIA's Streamline archive size changed (expected {STREAMLINE_ARCHIVE_SIZE}, got {len}); refusing an unreviewed download."));
+        }
         let url = head.get_uri().to_string();
+        if !url.starts_with("https://") {
+            return Err("The Streamline download did not stay on HTTPS.".into());
+        }
         Ok(Remote { agent, url, len, pos: 0, buf_start: 0, buf: Vec::new(), fetched: 0, progress })
     }
 
     fn fill(&mut self) -> std::io::Result<()> {
-        let end = (self.pos + CHUNK).min(self.len) - 1;
+        if self.pos >= self.len {
+            return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "range starts past the archive"));
+        }
+        let end = self.pos.saturating_add(CHUNK).min(self.len).saturating_sub(1);
+        let expected = usize::try_from(end - self.pos + 1)
+            .map_err(|_| std::io::Error::other("invalid range length"))?;
         let mut response = self
             .agent
             .get(&self.url)
             .header("Range", &format!("bytes={}-{}", self.pos, end))
             .call()
             .map_err(std::io::Error::other)?;
-        let mut data = Vec::with_capacity((end - self.pos + 1) as usize);
-        response.body_mut().as_reader().read_to_end(&mut data)?;
+        if response.status().as_u16() != 206 {
+            return Err(std::io::Error::other("the server ignored the byte-range request; refusing a full or partial archive response"));
+        }
+        let range = response.headers().get("content-range").and_then(|v| v.to_str().ok());
+        if !range.is_some_and(|value| content_range_matches(value, self.pos, end, self.len)) {
+            return Err(std::io::Error::other("the server returned a mismatched Content-Range"));
+        }
+        if let Some(length) = response.headers().get("content-length").and_then(|v| v.to_str().ok()) {
+            if length.parse::<usize>().ok() != Some(expected) {
+                return Err(std::io::Error::other("the server returned an unexpected range length"));
+            }
+        }
+        // Bound memory even if a server sends more bytes than it declared.
+        let mut data = Vec::with_capacity(expected);
+        response.body_mut().as_reader().take(expected as u64 + 1).read_to_end(&mut data)?;
+        if data.len() != expected {
+            return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "the server returned a truncated or oversized byte range"));
+        }
         self.buf_start = self.pos;
-        self.fetched += data.len() as u64;
+        self.fetched = self.fetched.saturating_add(data.len() as u64);
         (self.progress)(self.fetched);
         self.buf = data;
         Ok(())
@@ -70,17 +99,24 @@ impl<'a> Remote<'a> {
 
 impl Read for Remote<'_> {
     fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
-        if self.pos >= self.len {
+        if out.is_empty() || self.pos >= self.len {
             return Ok(0);
         }
-        let inside = self.pos >= self.buf_start && self.pos < self.buf_start + self.buf.len() as u64;
+        let buffer_end = self.buf_start.saturating_add(self.buf.len() as u64);
+        let inside = self.pos >= self.buf_start && self.pos < buffer_end;
         if !inside {
             self.fill()?;
         }
-        let at = (self.pos - self.buf_start) as usize;
-        let n = out.len().min(self.buf.len() - at);
+        let at = usize::try_from(self.pos - self.buf_start)
+            .map_err(|_| std::io::Error::other("invalid archive buffer offset"))?;
+        let available = self.buf.len().checked_sub(at)
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "archive buffer ended before the requested offset"))?;
+        let n = out.len().min(available);
+        if n == 0 {
+            return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "empty archive range"));
+        }
         out[..n].copy_from_slice(&self.buf[at..at + n]);
-        self.pos += n as u64;
+        self.pos = self.pos.saturating_add(n as u64);
         Ok(n)
     }
 }
@@ -88,16 +124,20 @@ impl Read for Remote<'_> {
 impl Seek for Remote<'_> {
     fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
         let next = match to {
-            SeekFrom::Start(n) => n as i64,
-            SeekFrom::End(n) => self.len as i64 + n,
-            SeekFrom::Current(n) => self.pos as i64 + n,
+            SeekFrom::Start(n) => i128::from(n),
+            SeekFrom::End(n) => i128::from(self.len) + i128::from(n),
+            SeekFrom::Current(n) => i128::from(self.pos) + i128::from(n),
         };
-        if next < 0 {
-            return Err(std::io::Error::other("seek before the start"));
+        if !(0..=i128::from(self.len)).contains(&next) {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "seek outside the archive"));
         }
-        self.pos = next as u64;
+        self.pos = u64::try_from(next).map_err(|_| std::io::Error::other("invalid archive position"))?;
         Ok(self.pos)
     }
+}
+
+fn content_range_matches(value: &str, start: u64, end: u64, total: u64) -> bool {
+    value == format!("bytes {start}-{end}/{total}")
 }
 
 fn wanted(name: &str) -> Option<String> {
@@ -152,7 +192,9 @@ pub fn streamline(into: &Path, report: &mut dyn FnMut(u64, u64)) -> Result<(), S
 }
 
 pub fn streamline_ready(dir: &Path) -> bool {
-    STREAMLINE_FILES.iter().all(|f| dir.join(f).is_file())
+    STREAMLINE_FILES.iter().all(|name| {
+        std::fs::metadata(dir.join(name)).is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0)
+    })
 }
 
 pub fn file(url: &str, to: &Path, report: &mut dyn FnMut(u64, u64)) -> Result<(), String> {
@@ -187,6 +229,16 @@ pub fn file(url: &str, to: &Path, report: &mut dyn FnMut(u64, u64)) -> Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn byte_ranges_must_match_exactly() {
+        assert!(content_range_matches("bytes 0-4194303/276016170", 0, 4_194_303, 276_016_170));
+        assert!(content_range_matches("bytes 4194304-5000000/276016170", 4_194_304, 5_000_000, 276_016_170));
+        assert!(!content_range_matches("bytes 0-4194303/276016171", 0, 4_194_303, 276_016_170));
+        assert!(!content_range_matches("bytes 1-4194303/276016170", 0, 4_194_303, 276_016_170));
+        assert!(!content_range_matches("bytes 0-4194302/276016170", 0, 4_194_303, 276_016_170));
+        assert!(!content_range_matches("bytes 0-4194303/*", 0, 4_194_303, 276_016_170));
+    }
 
     #[test]
     fn picks_the_runtime_files() {
