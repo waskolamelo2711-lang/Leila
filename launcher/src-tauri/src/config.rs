@@ -197,3 +197,22 @@ impl Config {
 }
 
 pub const GAME_EXE: &str = "game_scarlett_master.exe";
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn eight_gb_safe_defaults_keep_a_30_fps_cap_and_disable_ray_tracing() {
+        let options = Options::default();
+        assert_eq!(options.preset, "low");
+        assert_eq!(options.console, "series-s");
+        assert_eq!(options.fps_cap, 30);
+        assert_eq!(options.dlss, "quality");
+        assert_eq!(options.frame_gen, "off");
+        assert!(!options.ray_tracing);
+        assert_eq!(options.graphics.water_reflections, "low");
+        assert!(!options.graphics.sharpen);
+    }
+}
