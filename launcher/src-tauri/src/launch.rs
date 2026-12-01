@@ -34,7 +34,7 @@ const BASE: &[(&str, &str)] = &[
     ("VICTORY_RIPE_BLOCKS", "0"),
     ("VICTORY_TEXTURE_NO_WAIT", "1"),
     ("VICTORY_TEXTURE_CATCHUP", "0"),
-    ("VICTORY_TEXTURE_STAGE_MS", "16"),
+    // Bound texture work per run so the 30 fps target has more CPU time for game submission.\n    ("VICTORY_TEXTURE_STAGE_MS", "8"),
     // Explicitly enable Foxhound's adaptive RAM budgets for this 16 GB PC.
     ("VICTORY_RESIDENCY_LIMITED", "1"),
     // Move PC-memory texture copies back to VRAM when room becomes available.
@@ -48,7 +48,7 @@ const BASE: &[(&str, &str)] = &[
     ("VICTORY_POOL_SMALL", "0"),
     ("VICTORY_TABLED_REREAD", "1"),
     ("VICTORY_QUEUE_HOST_TEXTURES", "0"),
-    ("VICTORY_TEXSPK_PASS_MS", "8"),
+    // Ryzen 5 5600: five copy workers on 12 logical processors; cap the combined texture pass to 5 ms/frame.\n    ("VICTORY_WIDE_THREADS", "5"),\n    ("VICTORY_TEXSPK_PASS_MS", "5"),
     ("VICTORY_PASSES_HOT", "1"),
     // Foxhound v0.8.2 submit and memory synchronization optimizations.
     ("VICTORY_SUBMIT_SPLIT", "1"),
