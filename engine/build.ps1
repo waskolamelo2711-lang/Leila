@@ -30,14 +30,15 @@ try {
     $actual = (git rev-parse HEAD).Trim()
     if ($actual -ne $base) { throw "Source revision mismatch: expected $base, got $actual" }
 
-    # Do not load arbitrary third-party DLLs from %LOCALAPPDATA%\\victory\\mods.
-    # This fork ships no mod manager, so silently loading that directory is unnecessary.
-    $mainFile = Join-Path $Work 'apps\victory\src\main.rs'
-    $mainText = (Get-Content $mainFile -Raw).Replace("`r`n", "`n")
-    $loadStart = $mainText.IndexOf("#[cfg(windows)]`nfn load_mods()")
-    if ($loadStart -lt 0) { throw 'Could not locate Foxhound mod loader for the safe-build patch' }
-    $mainText = $mainText.Substring(0, $loadStart) + "#[cfg(windows)]`nfn load_mods() {}`n`n#[cfg(not(windows))]`nfn load_mods() {}`n"
-    [System.IO.File]::WriteAllText($mainFile, $mainText, [System.Text.UTF8Encoding]::new($false))
+    # Overlay the fork-maintained entrypoint: this build does not implicitly load
+    # arbitrary DLLs from %LOCALAPPDATA%\\victory\\mods.
+    $upstreamMain = Join-Path $Work 'apps\\victory\\src\\main.rs'
+    $upstreamMainBlob = (git hash-object $upstreamMain).Trim()
+    if ($LASTEXITCODE -ne 0 -or $upstreamMainBlob -ne '9f6c9ca7e24f5c6e0a5a706e23a2297d07859435') {
+        throw "Unexpected upstream Foxhound main.rs blob: $upstreamMainBlob"
+    }
+    $forkMain = Join-Path $PSScriptRoot 'overrides\\apps\\victory\\src\\main.rs'
+    Copy-Item $forkMain $upstreamMain -Force
 
     # Overlay the fork-maintained Foxhound source file on the exact pinned upstream blob.
     # Fail closed if upstream changed, so the override can never land on an unreviewed source version.
