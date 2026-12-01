@@ -8,7 +8,7 @@ const entries = [
     title: "Optimisations mémoire et textures",
     items: [
       { icon: Database, title: "Allocation des textures", detail: "Le pool privilégie maintenant les plages libres les mieux adaptées pour limiter la fragmentation." },
-      { icon: MemoryStick, title: "Comptabilisation VRAM", detail: "La capacité réutilisable tient compte des blocs encore utilisés par le GPU, pour éviter de surestimer la mémoire disponible." },
+      { icon: MemoryStick, title: "VRAM des cartes 8 Go", detail: "Le moteur conserve moins de blocs de textures vides quand le budget VRAM dépasse 80 % : jusqu’à 512 Mo gardés au lieu d’en réserver potentiellement 4 Go." },
       { icon: Gauge, title: "Profil GPU", detail: "Le launcher choisit un niveau DLSS de départ selon la VRAM détectée : Performance sous 10 Go, Balanced sous 20 Go, Quality au-delà." },
       { icon: Cpu, title: "Validation du moteur", detail: "Les 34 correctifs du moteur sont appliqués et la compilation Release a réussi sur CI." },
     ],
