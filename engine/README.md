@@ -55,8 +55,8 @@ The residency changes:
 - Foxhound's limited-host-memory mode is explicitly enabled.
 - The launcher sets `VICTORY_WIDE_THREADS=4`, matching Foxhound's default worker count on 12 logical processors and leaving CPU time for the game's own threads.
 - Texture work uses `VICTORY_TEXTURE_STAGE_MS=16` and `VICTORY_TEXSPK_PASS_MS=8`; the previous 8/5 ms caps were overly restrictive and could leave a large texture backlog waiting across frames.
-- `VICTORY_TEXTURE_CATCHUP=1` enables Foxhound's documented 3x backlog catch-up when at least 1,024 slots are due, the card has room, and host RAM is not pressured. `VICTORY_CARD_ACCOUNTING=1` emits a detailed texture/VRAM queue census every five seconds during full-card pressure.
-- On limited-RAM PCs, speculative prefetch ceilings are 96 MiB normally, 48 MiB under memory pressure, and 24 MiB under critical commit pressure. New staging growth is allowed with at least 3 GiB physical RAM free; existing staging-pool blocks remain reusable below that threshold. Full mip chains remain enabled. These are tuning values to validate in-game, not a measured FPS guarantee.
+- `VICTORY_TEXTURE_CATCHUP=0` disables the 3x backlog burst on 16 GiB systems. `VICTORY_TEXTURE_STAGE_MB=64` limits speculative texture staging to 64 MiB per frame. `VICTORY_CARD_ACCOUNTING=1` emits a detailed texture/VRAM queue census every five seconds during full-card pressure.
+- On limited-RAM PCs, speculative prefetch ceilings are 64 MiB normally, 32 MiB under memory pressure, and 16 MiB under critical commit pressure. The reusable full-texture staging cache is capped at 384 MiB normally, 192 MiB under pressure and 96 MiB under critical commit pressure; only unheld least-recently-used buffers are evicted. The copy-back snapshot pool is capped at 128 MiB (8 entries by default) instead of 512 MiB. New staging growth is allowed with at least 3 GiB physical RAM free; existing staging-pool blocks remain reusable below that threshold. Full mip chains remain enabled. These are tuning values to validate in-game, not a measured FPS guarantee.
 
 ## What is not claimed
 
