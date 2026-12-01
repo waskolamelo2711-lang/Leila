@@ -103,6 +103,15 @@ fn recommended() -> Options {
     o.graphics = Graphics::preset(&e.preset);
     o.console = e.console.clone();
     o.dlss = e.dlss.clone();
+    // Stable baseline for 8 GB cards: avoid frame-generation latency and RT memory spikes.
+    if e.console == "series-s" {
+        o.resolution = "1080".into();
+        o.frame_gen = "off".into();
+        o.fps_cap = 0;
+        o.ray_tracing = false;
+        o.water_light = false;
+        o.graphics = Graphics::preset("low");
+    }
     o
 }
 
