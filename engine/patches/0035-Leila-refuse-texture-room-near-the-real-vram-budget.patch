@@ -1,0 +1,29 @@
+From 8b7e5d2c4a6f901234567890abcdef1234567890 Mon Sep 17 00:00:00 2001
+From: ChatGPT <noreply@openai.com>
+Date: Tue, 1 Dec 2026 16:40:00 +0000
+Subject: [PATCH] Leila: keep a real VRAM safety margin for texture uploads
+
+---
+ crates/victory-gpu/src/resource.rs | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/crates/victory-gpu/src/resource.rs b/crates/victory-gpu/src/resource.rs
+--- a/crates/victory-gpu/src/resource.rs
++++ b/crates/victory-gpu/src/resource.rs
+@@ -1964,8 +1964,12 @@ fn room(memory: Option<[u64; 4]>) -> bool {
+         // world makes in its first frame ([`targets_room_kept`]) counts as
+         // used.
+         Some([budget, used, ..]) => {
+-            used.saturating_sub(crate::pool::texture_room()) + crate::shadow::card_room_kept() + targets_room_kept()
+-                < room_line(budget)
++            let credited = used.saturating_sub(crate::pool::texture_room())
++                + crate::shadow::card_room_kept() + targets_room_kept() < room_line(budget);
++            // Free ranges inside our heaps are reusable, but do not make
++            // Windows' real VRAM budget larger. Keep 256 MiB for other GPU work.
++            if credited && used.saturating_add(256 << 20) > budget {
++                return false;
++            }
++            credited
+         }
+         None => filled < WITHOUT_BUDGET,
+     }
