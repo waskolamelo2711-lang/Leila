@@ -226,7 +226,7 @@ pub fn estimate(specs: &Specs, measured: Option<Measured>) -> Estimate {
     } else {
         ("medium", "series-s")
     };
-    let dlss = if series.is_some() { "quality" } else { "off" };
+    // Foxhound v0.8.2 memory tiers: under 10 GB uses DLSS Performance,\n    // 10-19 GB Balanced, and 20 GB or more Quality.\n    let dlss = if series.is_none() {\n        "off"\n    } else if gpu.vram_mb < 10 * 1024 {\n        "performance"\n    } else if gpu.vram_mb < 20 * 1024 {\n        "balanced"\n    } else {\n        "quality"\n    };
     let (preset, console) = if other_card { ("low", "series-s") } else { (preset, console) };
 
     let (score, label, fps, basis) = if let Some(m) = &measured {
@@ -314,14 +314,14 @@ mod tests {
     fn eight_gb_cards_get_the_low_series_s_profile_even_with_32_gb_ram() {
         let gpu = pc("NVIDIA GeForce RTX 5060 Ti", 8192, 12, 32_000);
         let e = estimate(&gpu, None);
-        assert_eq!((e.preset.as_str(), e.console.as_str()), ("low", "series-s"));
+        assert_eq!((e.preset.as_str(), e.console.as_str(), e.dlss.as_str()), ("low", "series-s", "performance"));
     }
 
     #[test]
     fn modern_eight_gb_rtx_is_not_assigned_the_old_rtx_2060_estimate() {
         let gpu = pc("NVIDIA GeForce RTX 5060 Ti", 8192, 12, 16_000);
         let e = estimate(&gpu, None);
-        assert_eq!((e.label.as_str(), e.fps.as_str()), ("Unmeasured", "10-30 fps"));
+        assert_eq!((e.label.as_str(), e.fps.as_str(), e.dlss.as_str()), ("Unmeasured", "10-30 fps", "performance"));
         assert!(e.basis.contains("no comparable RTX 50 system"));
     }
 
