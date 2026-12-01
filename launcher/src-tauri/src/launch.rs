@@ -142,6 +142,9 @@ pub fn environment(cfg: &Config, specs: &system::Specs) -> Vec<(String, String)>
 
     // Full-detail texture loading is the default; explicitly keep on-demand mip loading disabled.
     set("VICTORY_LEVELS_ON_DEMAND", "0".into());
+    if !o.water_light {
+        set("VICTORY_LEAVE_OUT", "02384a60fda6f2d0,731a39171b568298,5dc3b25986622949,6f225b641c5b0708".into());
+    }
 
     if o.ray_tracing {
         set("VICTORY_BVH_BUILDER", "1".into());
