@@ -1,0 +1,60 @@
+# Foxhound engine integration
+
+This folder builds the **official Foxhound v0.8.2 engine from source**, pinned to
+`readmet3xt-lab/foxhound` commit
+`2602512ada19aed78b202820ac0a9179eeefcfef`.
+
+The fork does not download or execute a prebuilt engine binary. The Windows
+workflow clones the pinned source, verifies the exact commit, applies the
+reviewable patch in `patches/`, and builds `victory.exe` with Cargo.
+
+## Local build
+
+Run from the repository root in PowerShell with Git, Rust/MSVC build tools,
+and Node.js installed:
+
+```powershell
+.\engine\build.ps1
+cd launcher
+npm ci
+npm run release
+```
+
+The CI workflow additionally runs Foxhound's full workspace tests and Clippy
+with warnings denied before packaging the launcher.
+
+## Local patch
+
+`patches/0001-16gb-host-memory-admission.patch` changes Foxhound's host-memory
+admission policy:
+
+- Enter prefetch pressure earlier, preserving a larger physical-memory reserve.
+- Use hysteresis when leaving pressure so streaming does not oscillate.
+- Limit speculative texture prefetch to 64 MiB on limited-memory PCs, 32 MiB
+  under pressure, and 16 MiB under critical commit pressure.
+- Keep deferred texture queue entries available for later frames; this does not
+  delete texture slots or remove mip levels.
+
+## RTX 5060 Ti 8 GB profile
+
+- 1080p / Series S low preset, DLSS Performance when Streamline is installed.
+- Frame Generation off; ray tracing off; water-light shader path off.
+- Full mip chains remain enabled (`VICTORY_LEVELS_ON_DEMAND=0`).
+- Foxhound uses the live Windows DXGI/WDDM VRAM budget instead of a hard-coded
+  6 GiB cap. When local VRAM has no room, Foxhound can keep texture backing in
+  system memory; `VICTORY_TEXTURES_BACK=1` lets it migrate back when VRAM
+  becomes available.
+- Foxhound's limited-host-memory mode is explicitly enabled.
+
+## What is not claimed
+
+The upstream v0.8.2 README reports remaining VRAM pressure on 8 GB cards,
+black texture patches, and frame-time drops below 30 fps even on its tested
+12 GB RTX 4070 SUPER / Ryzen 7 7800X3D PC. The engine's own measurements also
+show a CPU-side submission bottleneck. This fork therefore does **not** claim
+a guaranteed 30 fps or a fixed RAM ceiling without a repeatable run on the
+target PC. Validate with the same route and duration, recording frame times,
+physical RAM, commit, local/shared GPU memory, and texture-residency warnings.
+
+Upstream source and GPL-3.0 licence remain with Foxhound; see
+https://github.com/readmet3xt-lab/foxhound.
