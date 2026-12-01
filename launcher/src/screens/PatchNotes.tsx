@@ -1,4 +1,4 @@
-import { CheckCircle2, Cpu, Database, Gauge, Info, MemoryStick } from "lucide-react";
+import { Cpu, Database, Gauge, Info, MemoryStick } from "lucide-react";
 import { motion } from "motion/react";
 
 const entries = [
