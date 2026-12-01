@@ -296,14 +296,14 @@ pub struct LivePerformance {
     pub texture_vram_used_mb: Option<u64>, pub texture_vram_budget_mb: Option<u64>, pub texture_vram_line_mb: Option<u64>,
 }
 fn parse_live_frame(line: &str) -> Option<(f32,f32,f32,f32,f32,f32,f32,u32)> {
-    let at=line.find(" fps, ")?; let fps=line[..at].rsplit_whitespace().next()?.parse().ok()?;
+    let at=line.find(" fps, ")?; let fps=line[..at].split_whitespace().last()?.parse().ok()?;
     let rest=&line[at+6..]; let frame=rest.split(" ms/frame").next()?.parse().ok()?;
     let cpu=rest.split('(').nth(1)?.split(" preparing").next()?.parse().ok()?;
     let copy=rest.split("copies ").nth(1)?.split(" ms").next()?.parse().ok()?;
     let texture=rest.split("textures ").nth(1)?.split(" ms").next()?.parse().ok()?;
     let gpu=rest.split("; ").nth(1)?.split(" on the GPU").next()?.parse().ok()?;
     let back=rest.split("; ").nth(2)?.split(" copying back").next()?.parse().ok()?;
-    let draws=rest.split("draws/frame").next()?.rsplit_whitespace().next()?.parse().ok()?;
+    let draws=rest.split("draws/frame").next()?.split_whitespace().last()?.parse().ok()?;
     Some((fps,frame,cpu,copy,texture,gpu,back,draws))
 }
 pub fn live_performance(log_dir: PathBuf) -> LivePerformance {
