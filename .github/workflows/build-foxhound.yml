@@ -33,7 +33,7 @@ jobs:
 
       - name: Run Foxhound test suite
         working-directory: engine/work
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked -- --test-threads=1
 
       - name: Run Foxhound Clippy
         working-directory: engine/work
