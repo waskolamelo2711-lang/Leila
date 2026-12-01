@@ -39,13 +39,15 @@ try {
     $mainText = $mainText.Substring(0, $loadStart) + "#[cfg(windows)]`nfn load_mods() {}`n`n#[cfg(not(windows))]`nfn load_mods() {}`n"
     [System.IO.File]::WriteAllText($mainFile, $mainText, [System.Text.UTF8Encoding]::new($false))
 
-    # Apply the fork's reviewed, version-controlled Foxhound source patch.
-    # This is deliberately a normal git patch, not runtime environment guesswork.
-    $patchFile = Join-Path $PSScriptRoot 'patches\0001-16gb-host-memory-admission.patch'
-    git apply --check $patchFile
-    if ($LASTEXITCODE -ne 0) { throw 'Foxhound memory patch does not apply cleanly to the pinned source' }
-    git apply $patchFile
-    if ($LASTEXITCODE -ne 0) { throw 'Could not apply the Foxhound memory patch' }
+    # Overlay the fork-maintained Foxhound source file on the exact pinned upstream blob.
+    # Fail closed if upstream changed, so the override can never land on an unreviewed source version.
+    $upstreamResidency = Join-Path $Work 'crates\victory-gpu\src\residency.rs'
+    $upstreamBlob = (git hash-object $upstreamResidency).Trim()
+    if ($LASTEXITCODE -ne 0 -or $upstreamBlob -ne 'a2a305afbdd7c83bb9a68c9d819e7b1a209e238b') {
+        throw "Unexpected upstream Foxhound residency.rs blob: $upstreamBlob"
+    }
+    $forkResidency = Join-Path $PSScriptRoot 'overrides\crates\victory-gpu\src\residency.rs'
+    Copy-Item $forkResidency $upstreamResidency -Force
 
     cargo build --release --locked -p victory
     if ($LASTEXITCODE -ne 0) { throw 'Foxhound engine build failed' }
