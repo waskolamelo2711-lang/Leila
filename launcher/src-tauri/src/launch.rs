@@ -40,10 +40,9 @@ const BASE: &[(&str, &str)] = &[
     ("VICTORY_TEXTURE_STAGE_MS", "16"),
     // Explicitly enable Foxhound's adaptive RAM budgets for this 16 GB PC.
     ("VICTORY_RESIDENCY_LIMITED", "1"),
-    // Move PC-memory texture copies back to VRAM when room becomes available.
-    ("VICTORY_TEXTURES_BACK", "1"),
-    // Preserve texture residency in system RAM when the 8 GB local VRAM budget is full.
-    ("VICTORY_TEXTURES_IN_PC", "1"),
+    // VRAM-only test variant: do not create texture backing in system RAM when local VRAM is full.
+    // Textures without room wait for VRAM instead of being sampled across the PCIe bus.
+    ("VICTORY_TEXTURES_IN_PC", "0"),
     // Keep every texture mip level enabled. On-demand texture loading can leave textures blurry or missing.
     ("VICTORY_LEVELS_ON_DEMAND", "0"),
     ("VICTORY_PRELUDE_UPLOADS", "1"),
@@ -176,9 +175,8 @@ pub fn environment(cfg: &Config, specs: &system::Specs) -> Vec<(String, String)>
     set("VICTORY_AMBIENT", format!("{:.2}", o.ambient.clamp(0.0, 2.0)));
     set("VICTORY_DISPLAY", if o.fullscreen { "fullscreen".into() } else { "windowed".into() });
 
-    // Let Foxhound query the live WDDM/DXGI budget. A fixed 6 GiB cap can
-    // push textures into shared system memory too early on an 8 GiB card.
-    // Foxhound keeps full mip chains and falls back to PC memory when VRAM is full.
+    // Let Foxhound query the live WDDM/DXGI budget. This test profile disables
+    // PC-memory texture backing: textures wait when local VRAM has no room.
 
     // Full-detail texture loading is the default; explicitly keep on-demand mip loading disabled.
     set("VICTORY_LEVELS_ON_DEMAND", "0".into());
