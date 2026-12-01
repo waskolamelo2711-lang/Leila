@@ -116,6 +116,9 @@ fn recommended() -> Options {
 }
 
 #[tauri::command]
+fn performance_snapshot() -> system::LivePerformance { system::live_performance(Config::load().logs_dir()) }
+
+#[tauri::command]
 async fn system_report() -> system::Report {
     report()
 }
@@ -214,6 +217,7 @@ pub fn run() {
             preset,
             recommended,
             system_report,
+            performance_snapshot,
             prerequisites,
             fix,
             launch,
