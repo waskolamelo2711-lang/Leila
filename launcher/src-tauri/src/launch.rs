@@ -34,7 +34,8 @@ const BASE: &[(&str, &str)] = &[
     ("VICTORY_RIPE_BLOCKS", "0"),
     ("VICTORY_TEXTURE_NO_WAIT", "1"),
     ("VICTORY_TEXTURE_CATCHUP", "0"),
-    // Bound texture work per run so the 30 fps target has more CPU time for game submission.\n    ("VICTORY_TEXTURE_STAGE_MS", "8"),
+    // Bound texture work per run so the 30 fps target has more CPU time for game submission.
+    ("VICTORY_TEXTURE_STAGE_MS", "8"),
     // Explicitly enable Foxhound's adaptive RAM budgets for this 16 GB PC.
     ("VICTORY_RESIDENCY_LIMITED", "1"),
     // Move PC-memory texture copies back to VRAM when room becomes available.
@@ -48,7 +49,9 @@ const BASE: &[(&str, &str)] = &[
     ("VICTORY_POOL_SMALL", "0"),
     ("VICTORY_TABLED_REREAD", "1"),
     ("VICTORY_QUEUE_HOST_TEXTURES", "0"),
-    // Ryzen 5 5600: five copy workers on 12 logical processors; cap the combined texture pass to 5 ms/frame.\n    ("VICTORY_WIDE_THREADS", "5"),\n    ("VICTORY_TEXSPK_PASS_MS", "5"),
+    // Ryzen 5 5600: five copy workers on 12 logical processors; cap the combined texture pass to 5 ms/frame.
+    ("VICTORY_WIDE_THREADS", "5"),
+    ("VICTORY_TEXSPK_PASS_MS", "5"),
     ("VICTORY_PASSES_HOT", "1"),
     // Foxhound v0.8.2 submit and memory synchronization optimizations.
     ("VICTORY_SUBMIT_SPLIT", "1"),
@@ -120,11 +123,39 @@ fn ensure_controls_file(cfg: &Config) -> std::path::PathBuf {
     let path = engine::dir(&cfg.install_dir).join("controls.txt");
     if !path.is_file() {
         const DEFAULT_CONTROLS: &str = concat!(
-            "menu 1B 00\nview 00 00\na 09 00\nb 00 00\nx 0D 00\ny 20 00\n",
-            "up 08 00\ndown 00 00\nleft 58 00\nright 00 00\nlb 59 00\nrb 00 00\n",
-            "ls 26 00\nrs 00 00\nlt 28 00\nrt 00 00\nmove_up 25 00\nmove_down 27 00\n",
-            "move_left 51 00\nmove_right 45 00\nlook_up 46 00\nlook_down 10 00\n",
-            "look_left 48 00\nlook_right 04 00\nmouse 1\nsensitivity 1.0\ninvert_y 0\ndeadzone 0.2\n"
+            "menu 1B 00
+view 00 00
+a 09 00
+b 00 00
+x 0D 00
+y 20 00
+",
+            "up 08 00
+down 00 00
+left 58 00
+right 00 00
+lb 59 00
+rb 00 00
+",
+            "ls 26 00
+rs 00 00
+lt 28 00
+rt 00 00
+move_up 25 00
+move_down 27 00
+",
+            "move_left 51 00
+move_right 45 00
+look_up 46 00
+look_down 10 00
+",
+            "look_left 48 00
+look_right 04 00
+mouse 1
+sensitivity 1.0
+invert_y 0
+deadzone 0.2
+"
         );
         let _ = std::fs::create_dir_all(path.parent().unwrap_or_else(|| Path::new(".")));
         let _ = std::fs::write(&path, DEFAULT_CONTROLS);
