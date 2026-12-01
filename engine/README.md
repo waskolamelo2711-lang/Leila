@@ -50,9 +50,8 @@ The residency changes:
 - Foxhound uses the live Windows DXGI/WDDM VRAM budget instead of a hard-coded
   6 GiB cap. Its texture-upload staging budget is halved for an 8 GiB-class
   WDDM budget to reduce bursts, while deferred texture slots are retried.
-  When local VRAM has no room, Foxhound can keep texture backing in system
-  memory; `VICTORY_TEXTURES_BACK=1` lets it migrate back when VRAM becomes available.
-- Foxhound's limited-host-memory mode is explicitly enabled.
+  This VRAM-only test variant sets `VICTORY_TEXTURES_IN_PC=0`: textures that do not fit wait for local VRAM rather than receiving a system-memory backing. This avoids deliberate PCIe sampling from shared RAM, but can cause delayed or missing textures while VRAM remains full.
+- Foxhound's limited-host-memory mode is explicitly enabled to bound temporary staging and prefetch allocations; this does not enable system-memory texture backing.
 - The launcher sets `VICTORY_WIDE_THREADS=4`, matching Foxhound's default worker count on 12 logical processors and leaving CPU time for the game's own threads.
 - Texture work uses `VICTORY_TEXTURE_STAGE_MS=16` and `VICTORY_TEXSPK_PASS_MS=8`; the previous 8/5 ms caps were overly restrictive and could leave a large texture backlog waiting across frames.
 - `VICTORY_TEXTURE_CATCHUP=0` disables the 3x backlog burst on 16 GiB systems. `VICTORY_TEXTURE_STAGE_MB=64` limits speculative texture staging to 64 MiB per frame. `VICTORY_CARD_ACCOUNTING=1` emits a detailed texture/VRAM queue census every five seconds during full-card pressure.
@@ -70,3 +69,10 @@ physical RAM, commit, local/shared GPU memory, and texture-residency warnings.
 
 Upstream source and GPL-3.0 licence remain with Foxhound; see
 https://github.com/readmet3xt-lab/foxhound.
+
+
+## VRAM-only comparison build
+
+The separate branch `optimize-rtx5060ti-vram-only` is a comparison build based on the current optimized branch. It sets `VICTORY_TEXTURES_IN_PC=0`, so Foxhound does not create the optional PC-memory backing for textures when local VRAM is full. Such textures wait for VRAM capacity instead of being sampled across PCIe. The 8 GiB staging-budget patch, full mip-chain setting, and limited-host-RAM safeguards remain enabled.
+
+This is an experiment, not a guaranteed FPS improvement: on scenes whose working texture set exceeds the available local VRAM budget, texture uploads can be delayed and visible textures may remain unavailable until space is freed. The operating system and graphics driver may still use shared GPU memory for their own purposes; this setting disables Foxhound's explicit texture fallback, not all Windows shared-memory mechanisms.
