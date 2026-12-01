@@ -31,6 +31,8 @@ const BASE: &[(&str, &str)] = &[
     ("VICTORY_WC_NO_BACK_MIN_KB", "1024"),
     ("VICTORY_SOFT_VIEWS", "copies"),
     ("VICTORY_TEXTURE_POOL", "1"),
+    // Emit queue/residency accounting every five seconds when texture VRAM is full.
+    ("VICTORY_CARD_ACCOUNTING", "1"),
     ("VICTORY_RIPE_BLOCKS", "0"),
     ("VICTORY_TEXTURE_NO_WAIT", "1"),
     // Bound texture work per run so the 30 fps target has more CPU time for game submission.
