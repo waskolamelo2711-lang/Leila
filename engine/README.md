@@ -36,6 +36,8 @@ The residency changes:
 - Use hysteresis when leaving pressure so streaming does not oscillate.
 - Limit speculative texture prefetch to 64 MiB on limited-memory PCs, 32 MiB
   under pressure, and 16 MiB under critical commit pressure.
+- Refuse new speculative upload-buffer allocations below 6 GiB of physically
+  available RAM, while continuing to reuse already-committed staging blocks.
 - Keep deferred texture queue entries available for later frames; this does not
   delete texture slots or remove mip levels.
 
