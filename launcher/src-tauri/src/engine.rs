@@ -1,3 +1,5 @@
+use sha2::{Digest, Sha256};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 mod embedded {
@@ -41,8 +43,30 @@ pub fn installed_version(install: &Path) -> Option<String> {
     std::fs::read_to_string(dir(install).join("engine.txt")).ok().and_then(|t| line(&t, 1))
 }
 
+fn sha256_file(path: &Path) -> Option<String> {
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut hash = Sha256::new();
+    let mut buffer = [0u8; 1024 * 1024];
+    loop {
+        let read = file.read(&mut buffer).ok()?;
+        if read == 0 {
+            break;
+        }
+        hash.update(&buffer[..read]);
+    }
+    Some(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn valid_sha256(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 pub fn ready(install: &Path) -> bool {
-    exe(install).is_file() && installed_version(install).is_some() && installed_version(install) == version()
+    let Some(expected) = version() else { return false };
+    if !valid_sha256(&expected) || installed_version(install).as_deref() != Some(expected.as_str()) {
+        return false;
+    }
+    sha256_file(&exe(install)).is_some_and(|actual| actual.eq_ignore_ascii_case(&expected))
 }
 
 pub fn unpack(install: &Path) -> Result<bool, String> {
@@ -74,5 +98,37 @@ pub fn unpack(install: &Path) -> Result<bool, String> {
     if let Some((_, bytes)) = embedded::FILES.iter().find(|(n, _)| *n == "engine.txt") {
         std::fs::write(root.join("engine.txt"), bytes).map_err(|e| e.to_string())?;
     }
+    if !ready(install) {
+        return Err("The unpacked engine failed its SHA-256 integrity check.".into());
+    }
     Ok(true)
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sha256_validation_rejects_malformed_digests() {
+        assert!(valid_sha256(&"a".repeat(64)));
+        assert!(valid_sha256(&"A".repeat(64)));
+        assert!(!valid_sha256(&"a".repeat(63)));
+        assert!(!valid_sha256(&"g".repeat(64)));
+    }
+
+    #[test]
+    fn sha256_file_streams_and_matches_known_bytes() {
+        let path = std::env::temp_dir().join(format!(
+            "leila-engine-hash-{}-{}.tmp",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        std::fs::write(&path, b"abc").unwrap();
+        assert_eq!(
+            sha256_file(&path).as_deref(),
+            Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        );
+        std::fs::remove_file(path).unwrap();
+    }
 }
