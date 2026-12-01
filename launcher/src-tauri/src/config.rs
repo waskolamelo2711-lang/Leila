@@ -118,22 +118,22 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Options {
-            preset: "medium".into(),
+            preset: "low".into(),
             console: "series-s".into(),
-            resolution: "1440".into(),
-            dlss: "quality".into(),
+            resolution: "1080".into(),
+            dlss: "performance".into(),
             frame_gen: "off".into(),
             frame_gen_x: 2,
             fps_cap: 0,
-            water_light: true,
-            ambient: 0.8,
+            water_light: false,
+            ambient: 0.4,
             watchdog_off: true,
-            mod_menu: true,
+            mod_menu: false,
             ray_tracing: false,
             fullscreen: true,
             mouse_keyboard: true,
             english_keyboard: true,
-            graphics: Graphics::default(),
+            graphics: Graphics::preset("low"),
         }
     }
 }
