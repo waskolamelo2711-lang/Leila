@@ -33,14 +33,14 @@ try {
     # Fail the build if the pinned engine no longer exposes the detailed counters
     # consumed by the Leila profiling log (CPU, copies, GPU waits, residency).
     $profileChecks = @(
-        @{ Path = 'crates\victory-gpu\src\\host.rs'; Text = 'Time spent in submissions since the last frame-rate line' },
-        @{ Path = 'crates\victory-gpu\src\\host.rs'; Text = 'the submitting thread stood waiting for the card' },
-        @{ Path = 'crates\victory-gpu\src\\host.rs'; Text = 'COPY_BACK' },
-        @{ Path = 'crates\victory-gpu\src\\draw.rs'; Text = 'HEAP_TEXTURE_NANOS' },
-        @{ Path = 'crates\victory-gpu\src\\shadow.rs'; Text = 'the waits for the card the fetches added and their microseconds' },
-        @{ Path = 'crates\victory-gpu\src\\resource.rs'; Text = 'textures made in the PC''s memory, the card having no room' },
-        @{ Path = 'crates\victory-gpu\src\\resource.rs'; Text = 'textures in the PC''s memory let go to be made again in the card''s memory' },
-        @{ Path = 'crates\victory-gpu\src\\resource.rs'; Text = 'card accounting: room' }
+        @{ Path = 'crates\victory-gpu\src\host.rs'; Text = 'Time spent in submissions since the last frame-rate line' },
+        @{ Path = 'crates\victory-gpu\src\host.rs'; Text = 'the submitting thread stood waiting for the card' },
+        @{ Path = 'crates\victory-gpu\src\host.rs'; Text = 'COPY_BACK' },
+        @{ Path = 'crates\victory-gpu\src\draw.rs'; Text = 'HEAP_TEXTURE_NANOS' },
+        @{ Path = 'crates\victory-gpu\src\shadow.rs'; Text = 'the waits for the card the fetches added and their microseconds' },
+        @{ Path = 'crates\victory-gpu\src\resource.rs'; Text = 'textures made in the PC''s memory, the card having no room' },
+        @{ Path = 'crates\victory-gpu\src\resource.rs'; Text = 'textures in the PC''s memory let go to be made again in the card''s memory' },
+        @{ Path = 'crates\victory-gpu\src\resource.rs'; Text = 'card accounting: room' }
     )
     foreach ($check in $profileChecks) {
         $source = Join-Path $Work $check.Path
