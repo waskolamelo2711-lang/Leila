@@ -40,7 +40,7 @@ fn microsoft_signature_valid(path: &Path) -> bool {
         r#"$s = Get-AuthenticodeSignature -LiteralPath '{quoted}'; if ($s.Status -ne 'Valid' -or $null -eq $s.SignerCertificate -or $s.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false) -ne 'Microsoft Corporation') {{ exit 1 }}; exit 0"#
     );
     std::process::Command::new(powershell)
-        .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", .as_str()])
+        .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script.as_str()])
         .creation_flags(0x0800_0000)
         .status()
         .is_ok_and(|status| status.success())
