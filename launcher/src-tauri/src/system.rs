@@ -218,7 +218,7 @@ pub fn estimate(specs: &Specs, measured: Option<Measured>) -> Estimate {
 
     let references = REFERENCES.iter().map(|(pc, fps)| Reference { pc: (*pc).into(), fps: (*fps).into() }).collect();
     let strong = x3d && ram_ok && series.is_some_and(|s| s >= 4) && gpu.vram_mb >= 11_000;
-    let weak = !ram_ok || series.is_none_or(|s| s <= 2) || gpu.vram_mb < 8000;
+    let weak = !ram_ok || series.is_none_or(|s| s <= 2) || gpu.vram_mb <= 8192;
     let (preset, console) = if strong {
         ("medium", "series-x")
     } else if weak {
@@ -306,6 +306,13 @@ mod tests {
         amd.gpu.as_mut().unwrap().vendor = "AMD".into();
         let e = estimate(&amd, None);
         assert_eq!((e.label.as_str(), e.dlss.as_str(), e.console.as_str()), ("Untested", "off", "series-s"));
+    }
+
+    #[test]
+    fn eight_gb_cards_get_the_low_series_s_profile_even_with_32_gb_ram() {
+        let gpu = pc("NVIDIA GeForce RTX 5060 Ti", 8192, 12, 32_000);
+        let e = estimate(&gpu, None);
+        assert_eq!((e.preset.as_str(), e.console.as_str()), ("low", "series-s"));
     }
 
     #[test]
