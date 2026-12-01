@@ -18,6 +18,7 @@ pub const VC_REDIST: &str = "https://aka.ms/vs/17/release/vc_redist.x64.exe";
 const CHUNK: u64 = 4 * 1024 * 1024;
 // NVIDIA's pinned x64 release asset. A changed asset must be reviewed deliberately.
 const STREAMLINE_ARCHIVE_SIZE: u64 = 276_016_170;
+const MAX_DOWNLOAD_BYTES: u64 = 512 * 1024 * 1024;
 
 pub fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
@@ -198,32 +199,57 @@ pub fn streamline_ready(dir: &Path) -> bool {
 }
 
 pub fn file(url: &str, to: &Path, report: &mut dyn FnMut(u64, u64)) -> Result<(), String> {
+    if !url.starts_with("https://") {
+        return Err("Refusing a download that does not use HTTPS.".into());
+    }
     let mut response = agent().get(url).call().map_err(|e| e.to_string())?;
+    if response.status().as_u16() != 200 {
+        return Err(format!("Unexpected HTTP status while downloading ({})", response.status()));
+    }
+    if !response.get_uri().to_string().starts_with("https://") {
+        return Err("The download redirected away from HTTPS.".into());
+    }
     let total = response
         .headers()
         .get("content-length")
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(0);
+    if total > MAX_DOWNLOAD_BYTES {
+        return Err("The download is larger than the allowed 512 MB limit.".into());
+    }
     if let Some(dir) = to.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     let part = to.with_extension("part");
-    let mut out = std::fs::File::create(&part).map_err(|e| e.to_string())?;
-    let mut reader = response.body_mut().as_reader();
-    let mut buf = vec![0u8; 256 * 1024];
-    let mut got = 0u64;
-    loop {
-        let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
-        if n == 0 {
-            break;
+    let result = (|| {
+        let mut out = std::fs::File::create(&part).map_err(|e| e.to_string())?;
+        let mut reader = response.body_mut().as_reader();
+        let mut buf = vec![0u8; 256 * 1024];
+        let mut got = 0u64;
+        loop {
+            let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
+            if n == 0 {
+                break;
+            }
+            got = got.saturating_add(n as u64);
+            if got > MAX_DOWNLOAD_BYTES {
+                return Err("The download exceeded the allowed 512 MB limit.".into());
+            }
+            out.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+            report(got, total.max(got));
         }
-        out.write_all(&buf[..n]).map_err(|e| e.to_string())?;
-        got += n as u64;
-        report(got, total.max(got));
+        if total > 0 && got != total {
+            return Err("The download was truncated or did not match its declared size.".into());
+        }
+        out.flush().map_err(|e| e.to_string())?;
+        drop(out);
+        std::fs::rename(&part, to).map_err(|e| e.to_string())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&part);
     }
-    drop(out);
-    std::fs::rename(&part, to).map_err(|e| e.to_string())
+    result
 }
 
 #[cfg(test)]
