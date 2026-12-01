@@ -4,13 +4,13 @@ Date: Tue, 1 Dec 2026 16:25:00 +0000
 Subject: [PATCH] Leila: count only immediately reusable texture-pool bytes
 
 ---
- crates/victory-gpu/src/pool.rs | 4 +++-
- 1 file changed, 3 insertions(+), 1 deletion(-)
+ crates/victory-gpu/src/pool.rs | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
 
 diff --git a/crates/victory-gpu/src/pool.rs b/crates/victory-gpu/src/pool.rs
 --- a/crates/victory-gpu/src/pool.rs
 +++ b/crates/victory-gpu/src/pool.rs
-@@ -401,8 +401,10 @@ static STAGING: Mutex<Pool<Upload>> = Mutex::new(Pool::new(STAGING_KEPT));
+@@ -401,8 +401,9 @@ static STAGING: Mutex<Pool<Upload>> = Mutex::new(Pool::new(STAGING_KEPT));
  
 -/// Bytes of the texture blocks no texture holds: the card's memory in use
 -/// by us that new textures take first.
