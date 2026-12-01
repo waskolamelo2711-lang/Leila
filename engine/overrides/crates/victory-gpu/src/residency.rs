@@ -176,12 +176,12 @@ pub(crate) fn critical_commit() -> bool {
 /// queue retains unserved slots so they can be retried on later frames.
 pub(crate) fn prefetch_limit(bytes: u64, pressure: bool, critical: bool, limited: bool, _staging: u64) -> u64 {
     if critical {
-        bytes.min(24 << 20)
+        bytes.min(16 << 20)
     } else if pressure {
-        bytes.min(48 << 20)
+        bytes.min(32 << 20)
     } else if limited {
         // Bound speculative staging on small-RAM PCs even before pressure.
-        bytes.min(96 << 20)
+        bytes.min(64 << 20)
     } else {
         bytes
     }
@@ -226,14 +226,14 @@ mod tests {
 
     #[test]
     fn prefetch_respects_existing_budgets_and_resumes_after_recovery() {
-        assert_eq!(prefetch_limit(512 << 20, false, false, true, GIB), 96 << 20);
+        assert_eq!(prefetch_limit(512 << 20, false, false, true, GIB), 64 << 20);
         assert_eq!(prefetch_limit(512 << 20, false, false, true, GIB - 1), 96 << 20);
         assert_eq!(prefetch_limit(512 << 20, false, false, false, 2 * GIB), 512 << 20);
         assert_eq!(prefetch_limit(0, true, true, false, 0), 0);
         assert_eq!(prefetch_limit(8 << 20, true, true, false, 0), 8 << 20);
-        assert_eq!(prefetch_limit(512 << 20, true, false, false, 0), 48 << 20);
+        assert_eq!(prefetch_limit(512 << 20, true, false, false, 0), 32 << 20);
         assert_eq!(prefetch_limit(512 << 20, true, false, true, 0), 48 << 20);
-        assert_eq!(prefetch_limit(512 << 20, true, true, false, 0), 24 << 20);
+        assert_eq!(prefetch_limit(512 << 20, true, true, false, 0), 16 << 20);
         assert_eq!(prefetch_limit(192 << 20, false, false, false, 0), 192 << 20);
     }
 }
