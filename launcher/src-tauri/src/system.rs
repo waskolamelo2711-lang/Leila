@@ -245,6 +245,8 @@ pub fn estimate(specs: &Specs, measured: Option<Measured>) -> Estimate {
         (1, "Untested".into(), "Unknown".into(), "No AMD or Intel card measured yet".into())
     } else if strong {
         (4, "Great".into(), "26-30 fps".into(), "Estimate from similar PCs".into())
+    } else if series.is_some_and(|s| s >= 5) && weak {
+        (2, "Unmeasured".into(), "10-30 fps".into(), "Rough estimate: no comparable RTX 50 system with 8 GB VRAM measured".into())
     } else if weak {
         (1, "Struggles".into(), "About 10 fps".into(), "Estimate from similar PCs".into())
     } else {
@@ -313,6 +315,14 @@ mod tests {
         let gpu = pc("NVIDIA GeForce RTX 5060 Ti", 8192, 12, 32_000);
         let e = estimate(&gpu, None);
         assert_eq!((e.preset.as_str(), e.console.as_str()), ("low", "series-s"));
+    }
+
+    #[test]
+    fn modern_eight_gb_rtx_is_not_assigned_the_old_rtx_2060_estimate() {
+        let gpu = pc("NVIDIA GeForce RTX 5060 Ti", 8192, 12, 16_000);
+        let e = estimate(&gpu, None);
+        assert_eq!((e.label.as_str(), e.fps.as_str()), ("Unmeasured", "10-30 fps"));
+        assert!(e.basis.contains("no comparable RTX 50 system"));
     }
 
     #[test]
