@@ -30,6 +30,26 @@ try {
     $actual = (git rev-parse HEAD).Trim()
     if ($actual -ne $base) { throw "Source revision mismatch: expected $base, got $actual" }
 
+    # Fail the build if the pinned engine no longer exposes the detailed counters
+    # consumed by the Leila profiling log (CPU, copies, GPU waits, residency).
+    $profileChecks = @(
+        @{ Path = 'crates\\victory-gpu\\src\\host.rs'; Text = 'Time spent in submissions since the last frame-rate line' },
+        @{ Path = 'crates\\victory-gpu\\src\\host.rs'; Text = 'the submitting thread stood waiting for the card' },
+        @{ Path = 'crates\\victory-gpu\\src\\host.rs'; Text = 'COPY_BACK' },
+        @{ Path = 'crates\\victory-gpu\\src\\draw.rs'; Text = 'HEAP_TEXTURE_NANOS' },
+        @{ Path = 'crates\\victory-gpu\\src\\shadow.rs'; Text = 'the waits for the card the fetches added and their microseconds' },
+        @{ Path = 'crates\\victory-gpu\\src\\resource.rs'; Text = 'textures made in the PC''s memory, the card having no room' },
+        @{ Path = 'crates\\victory-gpu\\src\\resource.rs'; Text = 'textures in the PC''s memory let go to be made again in the card''s memory' },
+        @{ Path = 'crates\\victory-gpu\\src\\resource.rs'; Text = 'card accounting: room' }
+    )
+    foreach ($check in $profileChecks) {
+        $source = Join-Path $Work $check.Path
+        if (-not (Select-String -Path $source -SimpleMatch -Quiet -Pattern $check.Text)) {
+            throw "Required Foxhound profiling counter is missing: $($check.Path) / $($check.Text)"
+        }
+    }
+    Write-Host 'Foxhound profiling counters verified: CPU, copies, GPU waits, VRAM/RAM residency.'
+
     # Overlay the fork-maintained entrypoint: this build does not implicitly load
     # arbitrary DLLs from %LOCALAPPDATA%\victory\mods.
     $upstreamMain = Join-Path $Work 'apps\victory\src\main.rs'
