@@ -226,7 +226,17 @@ pub fn estimate(specs: &Specs, measured: Option<Measured>) -> Estimate {
     } else {
         ("medium", "series-s")
     };
-    // Foxhound v0.8.2 memory tiers: under 10 GB uses DLSS Performance,\n    // 10-19 GB Balanced, and 20 GB or more Quality.\n    let dlss = if series.is_none() {\n        "off"\n    } else if gpu.vram_mb < 10 * 1024 {\n        "performance"\n    } else if gpu.vram_mb < 20 * 1024 {\n        "balanced"\n    } else {\n        "quality"\n    };
+    // Foxhound v0.8.2 memory tiers: under 10 GB uses DLSS Performance,
+    // 10-19 GB Balanced, and 20 GB or more Quality.
+    let dlss = if series.is_none() {
+        "off"
+    } else if gpu.vram_mb < 10 * 1024 {
+        "performance"
+    } else if gpu.vram_mb < 20 * 1024 {
+        "balanced"
+    } else {
+        "quality"
+    };
     let (preset, console) = if other_card { ("low", "series-s") } else { (preset, console) };
 
     let (score, label, fps, basis) = if let Some(m) = &measured {
