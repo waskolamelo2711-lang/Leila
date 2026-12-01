@@ -207,7 +207,7 @@ pub fn estimate(specs: &Specs, measured: Option<Measured>) -> Estimate {
             (specs.ram_mb + 512) / 1024
         ));
     }
-    if gpu.vram_mb > 0 && gpu.vram_mb <= 8192 {
+    if gpu.vram_mb > 0 && gpu.vram_mb < 10_000 {
         notes.push("8 GB or less of video memory. Use the Performance DLSS mode and the low graphics preset to leave room for textures.".into());
     }
     notes.push("Your CPU limits the frame rate more than graphics settings do.".into());
@@ -218,7 +218,7 @@ pub fn estimate(specs: &Specs, measured: Option<Measured>) -> Estimate {
 
     let references = REFERENCES.iter().map(|(pc, fps)| Reference { pc: (*pc).into(), fps: (*fps).into() }).collect();
     let strong = x3d && ram_ok && series.is_some_and(|s| s >= 4) && gpu.vram_mb >= 11_000;
-    let weak = !ram_ok || series.is_none_or(|s| s <= 2) || gpu.vram_mb < 8000;
+    let weak = !ram_ok || series.is_none_or(|s| s <= 2) || gpu.vram_mb < 10_000;
     let (preset, console) = if strong {
         ("medium", "series-x")
     } else if weak {
