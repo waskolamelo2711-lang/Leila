@@ -21,7 +21,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "could not check out $base" }
     foreach ($p in $patches) {
         git -c user.name=leila -c user.email=leila@localhost am --quiet $p.FullName
-        if ($LASTEXITCODE -ne 0) { git am --abort; throw "patch $($p.Name) did not apply" }
+        if ($LASTEXITCODE -ne 0) { git -c user.name=leila -c user.email=leila@localhost am --abort; throw "patch $($p.Name) did not apply" }
     }
     cargo build --release --locked -p victory
     if ($LASTEXITCODE -ne 0) { throw 'engine build failed' }
