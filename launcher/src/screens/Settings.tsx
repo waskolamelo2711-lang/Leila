@@ -222,7 +222,7 @@ export function Settings({
                         />
                       </Row>
                     )}
-                    <Row title="DLSS" hint={rtx ? "Quality is the best balance." : "Needs an NVIDIA RTX card."}>
+                    <Row title="DLSS" hint={dlssHint}>
                       <Choice
                         value={rtx ? o.dlss : "off"}
                         disabled={!rtx}
