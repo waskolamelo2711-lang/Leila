@@ -29,6 +29,7 @@ The source overrides are actual maintained files in this fork:
 
 - `overrides/crates/victory-gpu/src/residency.rs` changes host-memory admission policy.
 - `overrides/apps/victory/src/main.rs` disables implicit loading of arbitrary DLLs from `%LOCALAPPDATA%\\victory\\mods` (this fork has no mod manager).
+- `patches/0002-8gb-vram-staging-budget.patch` lowers Foxhound's per-frame texture staging budget to 96 MiB when the live WDDM local-memory budget is 8 GiB or less (instead of 192 MiB). Its unit test covers 8 GiB and 9 GiB boundaries.
 
 The residency changes:
 
@@ -47,9 +48,10 @@ The residency changes:
 - Frame Generation off; ray tracing off; water-light shader path off.
 - Full mip chains remain enabled (`VICTORY_LEVELS_ON_DEMAND=0`).
 - Foxhound uses the live Windows DXGI/WDDM VRAM budget instead of a hard-coded
-  6 GiB cap. When local VRAM has no room, Foxhound can keep texture backing in
-  system memory; `VICTORY_TEXTURES_BACK=1` lets it migrate back when VRAM
-  becomes available.
+  6 GiB cap. Its texture-upload staging budget is halved for an 8 GiB-class
+  WDDM budget to reduce bursts, while deferred texture slots are retried.
+  When local VRAM has no room, Foxhound can keep texture backing in system
+  memory; `VICTORY_TEXTURES_BACK=1` lets it migrate back when VRAM becomes available.
 - Foxhound's limited-host-memory mode is explicitly enabled.
 
 ## What is not claimed
