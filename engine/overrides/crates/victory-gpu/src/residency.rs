@@ -79,6 +79,10 @@ pub(crate) fn admit_texture_pass(bake: bool) -> bool {
     has_upload_reserve(sample_commit(now), bake)
 }
 
+fn has_physical_growth_reserve(physical: u64, limited: bool) -> bool {
+    !limited || physical >= 6 * GIB
+}
+
 /// Whether the staging allocator may commit a brand-new OS upload buffer
 /// for speculative texture work. Reusing free ranges in already-committed pool
 /// blocks remains available; small-RAM PCs also need 6 GiB physically free.
@@ -89,7 +93,7 @@ pub(crate) fn allow_staging_growth(bake: bool) -> bool {
     }
     // Do not commit new speculative upload buffers when a small-RAM PC has
     // less than 6 GiB physically available. Existing pool blocks remain usable.
-    if limited_host_ram() && memory_status().is_some_and(|s| s.ullAvailPhys < 6 * GIB) {
+    if limited_host_ram() && memory_status().is_some_and(|s| !has_physical_growth_reserve(s.ullAvailPhys, true)) {
         return false;
     }
     has_growth_reserve(sample_commit(now), bake)
@@ -210,6 +214,14 @@ mod tests {
         assert!(next_pressure(true, 7 * GIB, 7 * GIB));
         assert!(!next_pressure(true, 6 * GIB, 8 * GIB));
         assert!(!next_pressure(false, 5 * GIB, 7 * GIB));
+    }
+
+    #[test]
+    fn speculative_staging_growth_preserves_physical_ram_headroom() {
+        assert!(!has_physical_growth_reserve(4 * GIB, true));
+        assert!(!has_physical_growth_reserve(6 * GIB - 1, true));
+        assert!(has_physical_growth_reserve(6 * GIB, true));
+        assert!(has_physical_growth_reserve(2 * GIB, false));
     }
 
     #[test]
