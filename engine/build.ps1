@@ -77,6 +77,13 @@ try {
     git apply $drawPatch
     if ($LASTEXITCODE -ne 0) { throw 'Could not apply the Foxhound 8 GB VRAM patch' }
 
+    # Bound reusable texture staging and copy-back snapshot memory on 16 GiB PCs.
+    $memoryPatch = Join-Path $PSScriptRoot 'patches\0003-16gb-temporary-memory-budget.patch'
+    git apply --check $memoryPatch
+    if ($LASTEXITCODE -ne 0) { throw 'Foxhound 16 GB temporary-memory patch does not apply cleanly' }
+    git apply $memoryPatch
+    if ($LASTEXITCODE -ne 0) { throw 'Could not apply the Foxhound 16 GB temporary-memory patch' }
+
     cargo build --release --locked -p victory
     if ($LASTEXITCODE -ne 0) { throw 'Foxhound engine build failed' }
 
