@@ -4,14 +4,13 @@ Date: Tue, 1 Dec 2026 12:00:00 +0000
 Subject: [PATCH] Leila: prefer the tightest free texture-pool range
 
 ---
- crates/victory-gpu/src/pool.rs | 38 +++++++++++++++++++++++++++++++-------
- 1 file changed, 31 insertions(+), 7 deletions(-)
+ crates/victory-gpu/src/pool.rs | 37 +++++++++++++++++++++++++++++++------
+ 1 file changed, 30 insertions(+), 7 deletions(-)
 
 diff --git a/crates/victory-gpu/src/pool.rs b/crates/victory-gpu/src/pool.rs
-index 0000000..0000000 100644
 --- a/crates/victory-gpu/src/pool.rs
 +++ b/crates/victory-gpu/src/pool.rs
-@@ -101,15 +101,27 @@ impl Ranges {
+@@ -144,13 +144,25 @@ impl Ranges {
 -    /// The lowest place for `len` bytes at a multiple of `align`.
 +    /// The tightest place for `len` bytes at a multiple of `align`.
      fn take(&mut self, len: u64, align: u64) -> Option<u64> {
@@ -38,11 +37,7 @@ index 0000000..0000000 100644
          self.0.remove(&start);
          if at > start {
              self.0.insert(start, at - start);
-@@ -35291,6 +35303,30 @@ mod tests {
-     fn ranges_are_cut_aligned_and_join_again() {
-         let mut r = Ranges::new(1024);
-         assert_eq!(r.take(100, 64), Some(0));
-@@
+@@ -890,6 +902,29 @@ mod tests {
          r.give(100, 28);
          assert!(r.whole(1024));
      }
