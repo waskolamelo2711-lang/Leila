@@ -53,6 +53,8 @@ The residency changes:
   When local VRAM has no room, Foxhound can keep texture backing in system
   memory; `VICTORY_TEXTURES_BACK=1` lets it migrate back when VRAM becomes available.
 - Foxhound's limited-host-memory mode is explicitly enabled.
+- The launcher sets `VICTORY_WIDE_THREADS=5` for the Ryzen 5 5600 (12 logical processors), targeting the CPU workers that copy changed title buffers.
+- Texture work is bounded with `VICTORY_TEXTURE_STAGE_MS=8` and `VICTORY_TEXSPK_PASS_MS=5` (the combined texture pass cap per frame). This reserves more CPU time for game submission and reduces copy bursts; deferred texture work remains queued, so newly streamed textures can appear later. These are tuning values to validate in-game, not a measured FPS guarantee.
 
 ## What is not claimed
 
