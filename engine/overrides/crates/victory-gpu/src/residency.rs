@@ -85,7 +85,7 @@ fn has_physical_growth_reserve(physical: u64, limited: bool) -> bool {
 
 /// Whether the staging allocator may commit a brand-new OS upload buffer
 /// for speculative texture work. Reusing free ranges in already-committed pool
-/// blocks remains available; small-RAM PCs also need 6 GiB physically free.
+/// blocks remains available; small-RAM PCs also need 3 GiB physically free.
 pub(crate) fn allow_staging_growth(bake: bool) -> bool {
     let now = crate::host::coarse_ms();
     if now < RETRY_UPLOAD_AT.load(Ordering::Relaxed) {
@@ -123,7 +123,7 @@ fn next_pressure(was: bool, physical: u64, commit: u64) -> bool {
     // Keep a 4 GiB physical-memory reserve on 16 GiB-class PCs.
     // Hysteresis prevents rapid toggling while streaming.
     if was {
-        physical < 5 * GIB || commit < 8 * GIB
+        physical < 6 * GIB || commit < 8 * GIB
     } else {
         physical <= 4 * GIB || commit <= 6 * GIB
     }
