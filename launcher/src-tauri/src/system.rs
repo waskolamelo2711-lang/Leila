@@ -1,6 +1,7 @@
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
+use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use serde::Serialize;
 use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE};
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
@@ -283,6 +284,76 @@ pub fn log_dirs(install_logs: PathBuf) -> Vec<PathBuf> {
 pub fn report(specs: &Specs, install_logs: PathBuf) -> Report {
     let estimate = estimate(specs, measured(&log_dirs(install_logs)));
     Report { specs: specs.clone(), estimate }
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LivePerformance {
+    pub available: bool, pub log_path: Option<String>, pub log_age_seconds: Option<u64>,
+    pub fps: Option<f32>, pub frame_ms: Option<f32>, pub cpu_ms: Option<f32>, pub copy_ms: Option<f32>,
+    pub texture_ms: Option<f32>, pub gpu_ms: Option<f32>, pub copyback_ms: Option<f32>, pub draws: Option<u32>,
+    pub ram_used_mb: u64, pub ram_total_mb: u64, pub ram_available_mb: u64,
+    pub texture_queue_slots: Option<u64>, pub texture_queue_due: Option<u64>, pub texture_queue_waiting: Option<u64>,
+    pub texture_vram_used_mb: Option<u64>, pub texture_vram_budget_mb: Option<u64>, pub texture_vram_line_mb: Option<u64>,
+}
+fn parse_live_frame(line: &str) -> Option<(f32,f32,f32,f32,f32,f32,f32,u32)> {
+    let at=line.find(" fps, ")?; let fps=line[..at].rsplit_whitespace().next()?.parse().ok()?;
+    let rest=&line[at+6..]; let frame=rest.split(" ms/frame").next()?.parse().ok()?;
+    let cpu=rest.split('(').nth(1)?.split(" preparing").next()?.parse().ok()?;
+    let copy=rest.split("copies ").nth(1)?.split(" ms").next()?.parse().ok()?;
+    let texture=rest.split("textures ").nth(1)?.split(" ms").next()?.parse().ok()?;
+    let gpu=rest.split("; ").nth(1)?.split(" on the GPU").next()?.parse().ok()?;
+    let back=rest.split("; ").nth(2)?.split(" copying back").next()?.parse().ok()?;
+    let draws=rest.split("draws/frame").next()?.rsplit_whitespace().next()?.parse().ok()?;
+    Some((fps,frame,cpu,copy,texture,gpu,back,draws))
+}
+pub fn live_performance(log_dir: PathBuf) -> LivePerformance {
+    let mut ram=MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    let (total,available)=if unsafe { GlobalMemoryStatusEx(&mut ram) }.is_ok() {
+        (ram.ullTotalPhys/1_048_576,ram.ullAvailPhys/1_048_576)
+    } else {(0,0)};
+    let used=total.saturating_sub(available);
+    let latest=std::fs::read_dir(&log_dir).ok().into_iter().flatten().flatten()
+        .filter(|e|e.file_name().to_string_lossy().starts_with("game-") && e.path().extension().is_some_and(|x|x=="log"))
+        .filter_map(|e|Some((e.metadata().ok()?.modified().ok()?,e.path()))).max_by_key(|(t,_)|*t);
+    let empty=|path:Option<String>,age:Option<u64>| LivePerformance {
+        available:false,log_path:path,log_age_seconds:age,fps:None,frame_ms:None,cpu_ms:None,copy_ms:None,
+        texture_ms:None,gpu_ms:None,copyback_ms:None,draws:None,ram_used_mb:used,ram_total_mb:total,
+        ram_available_mb:available,texture_queue_slots:None,texture_queue_due:None,texture_queue_waiting:None,
+        texture_vram_used_mb:None,texture_vram_budget_mb:None,texture_vram_line_mb:None
+    };
+    let Some((modified,path))=latest else{return empty(None,None)};
+    let age=modified.elapsed().unwrap_or_default().as_secs();
+    let Ok(mut file)=std::fs::File::open(&path) else{return empty(Some(path.display().to_string()),Some(age))};
+    let len=file.metadata().map(|m|m.len()).unwrap_or(0);
+    let _=file.seek(SeekFrom::Start(len.saturating_sub(2*1024*1024)));
+    let mut bytes=Vec::new(); let _=file.read_to_end(&mut bytes);
+    let text=String::from_utf8_lossy(&bytes);
+    let mut frames=Vec::new(); let mut queue=None; let mut room=None;
+    for line in text.lines() {
+        if let Some(f)=parse_live_frame(line){frames.push(f);}
+        if let Some(at)=line.find("textures picked by index, the queue: ") {
+            let v=&line[at+37..]; let n:Vec<u64>=v.split(|c:char|!c.is_ascii_digit()).filter(|x|!x.is_empty()).filter_map(|x|x.parse().ok()).take(4).collect();
+            if n.len()>=4 {queue=Some((n[0],n[1],n[2]));}
+        }
+        if let Some(at)=line.find("the texture queue's room: ") {
+            let v=&line[at+26..];
+            let u=v.split(" MB in use").next().and_then(|x|x.parse().ok());
+            let l=v.split("against a line of ").nth(1).and_then(|x|x.split(" MB").next()).and_then(|x|x.parse().ok());
+            let b=v.split("of a budget of ").nth(1).and_then(|x|x.split(" MB").next()).and_then(|x|x.parse().ok());
+            if let (Some(u),Some(l),Some(b))=(u,l,b){room=Some((u,l,b));}
+        }
+    }
+    let recent=&frames[frames.len().saturating_sub(30)..];
+    let avg=|i:usize| if recent.is_empty(){None}else{Some(recent.iter().map(|f|[f.0,f.1,f.2,f.3,f.4,f.5,f.6][i]).sum::<f32>()/recent.len() as f32)};
+    let last=frames.last();
+    let (fps,frame,cpu,copy,texture,gpu,back,draws)=last.map(|f|(Some(f.0),avg(1),avg(2),avg(3),avg(4),avg(5),avg(6),Some(f.7))).unwrap_or((None,None,None,None,None,None,None,None));
+    let (qs,qd,qw)=queue.map(|x|(Some(x.0),Some(x.1),Some(x.2))).unwrap_or((None,None,None));
+    let (vu,vl,vb)=room.map(|x|(Some(x.0),Some(x.1),Some(x.2))).unwrap_or((None,None,None));
+    LivePerformance {available:age<=20&&!frames.is_empty(),log_path:Some(path.display().to_string()),log_age_seconds:Some(age),
+        fps,frame_ms:frame,cpu_ms:cpu,copy_ms:copy,texture_ms:texture,gpu_ms:gpu,copyback_ms:back,draws,
+        ram_used_mb:used,ram_total_mb:total,ram_available_mb:available,texture_queue_slots:qs,texture_queue_due:qd,
+        texture_queue_waiting:qw,texture_vram_used_mb:vu,texture_vram_budget_mb:vb,texture_vram_line_mb:vl}
 }
 
 #[cfg(test)]
