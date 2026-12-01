@@ -31,6 +31,14 @@ jobs:
         shell: pwsh
         run: .\engine\build.ps1
 
+      - name: Run Foxhound test suite
+        working-directory: engine/work
+        run: cargo test --workspace --locked
+
+      - name: Run Foxhound Clippy
+        working-directory: engine/work
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
       - name: Install launcher dependencies
         working-directory: launcher
         run: npm ci
