@@ -1,0 +1,61 @@
+name: Build Leila with Foxhound
+
+on:
+  push:
+    branches: [optimize-rtx5060ti-8gb]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: leila-foxhound-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-release:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out Leila
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: launcher/package-lock.json
+
+      - name: Build pinned Foxhound engine from source
+        shell: pwsh
+        run: .\engine\build.ps1
+
+      - name: Install launcher dependencies
+        working-directory: launcher
+        run: npm ci
+
+      - name: Build Leila portable executable
+        working-directory: launcher
+        run: npm run release
+
+      - name: Verify executable and create checksum
+        shell: pwsh
+        run: |
+          $exe = "src-tauri\target\release\leila.exe"
+          if (-not (Test-Path $exe)) { throw "Build output missing: $exe" }
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          Set-Content -Path "Leila-Foxhound-SHA256.txt" -Value "$hash  leila.exe"
+          Copy-Item $exe "leila.exe"
+          Compress-Archive -Path "leila.exe", "Leila-Foxhound-SHA256.txt" -DestinationPath "Leila-Foxhound-RTX5060Ti-8GB.zip" -Force
+
+      - name: Upload portable build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Leila-Foxhound-RTX5060Ti-8GB
+          path: |
+            launcher/leila.exe
+            launcher/Leila-Foxhound-SHA256.txt
+            launcher/Leila-Foxhound-RTX5060Ti-8GB.zip
+          if-no-files-found: error
+          retention-days: 30
