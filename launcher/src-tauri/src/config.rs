@@ -120,7 +120,7 @@ impl Default for Options {
         Options {
             preset: "low".into(),
             console: "series-s".into(),
-            resolution: "1440".into(),
+            resolution: "1080to1440".into(),
             dlss: "quality".into(),
             frame_gen: "off".into(),
             frame_gen_x: 2,
