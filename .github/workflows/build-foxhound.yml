@@ -2,7 +2,7 @@ name: Build Leila with Foxhound
 
 on:
   push:
-    branches: [optimize-rtx5060ti-8gb]
+    branches: [optimize-rtx5060ti-8gb, optimize-rtx5060ti-vram-only]
   workflow_dispatch:
 
 permissions:
