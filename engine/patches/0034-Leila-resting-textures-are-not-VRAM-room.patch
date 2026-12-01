@@ -10,7 +10,7 @@ Subject: [PATCH] Leila: exclude resting texture pieces from VRAM room
 diff --git a/crates/victory-gpu/src/pool.rs b/crates/victory-gpu/src/pool.rs
 --- a/crates/victory-gpu/src/pool.rs
 +++ b/crates/victory-gpu/src/pool.rs
-@@ -202,12 +202,14 @@ struct Pool<B> {
+@@ -202,13 +202,15 @@ struct Pool<B> {
      blocks: Vec<Option<Block<B>>>,
      /// Pieces given back, and when each may be used again.
      resting: VecDeque<(u64, Piece)>,
@@ -43,7 +43,7 @@ diff --git a/crates/victory-gpu/src/pool.rs b/crates/victory-gpu/src/pool.rs
              if let Some(block) = self.blocks[piece.block].as_mut() {
                  block.free.give(piece.start, piece.len);
                  any |= block.free.whole(BLOCK);
-@@ -402,9 +406,12 @@ static HELD: AtomicU64 = AtomicU64::new(0);
+@@ -402,5 +406,8 @@ static HELD: AtomicU64 = AtomicU64::new(0);
  /// Bytes of the texture blocks no texture holds: the card's memory in use
  /// by us that new textures take first.
  pub(crate) fn texture_room() -> u64 {
@@ -53,7 +53,7 @@ diff --git a/crates/victory-gpu/src/pool.rs b/crates/victory-gpu/src/pool.rs
 +        .saturating_sub(HELD.load(Ordering::Relaxed))
 +        .saturating_sub(pool.resting_bytes)
  }
-@@ -899,6 +906,24 @@ mod tests {
+@@ -899,6 +906,19 @@ mod tests {
          r.give(100, 28);
          assert!(r.whole(1024));
      }
