@@ -35,7 +35,8 @@ const BASE: &[(&str, &str)] = &[
     ("VICTORY_CARD_ACCOUNTING", "1"),
     ("VICTORY_RIPE_BLOCKS", "0"),
     ("VICTORY_TEXTURE_NO_WAIT", "1"),
-    // Bound texture work per run so the 30 fps target has more CPU time for game submission.
+    // Cap per-frame texture upload staging to limit transient RAM/copy bursts.
+    ("VICTORY_TEXTURE_STAGE_MB", "64"),
     ("VICTORY_TEXTURE_STAGE_MS", "16"),
     // Explicitly enable Foxhound's adaptive RAM budgets for this 16 GB PC.
     ("VICTORY_RESIDENCY_LIMITED", "1"),
@@ -54,8 +55,8 @@ const BASE: &[(&str, &str)] = &[
     ("VICTORY_WIDE_THREADS", "4"),
     // Restore the 8 ms texture-pass budget; 5 ms starved the backlog.
     ("VICTORY_TEXSPK_PASS_MS", "8"),
-    // Let first-scene backlogs drain up to 3x when VRAM and host RAM have room.
-    ("VICTORY_TEXTURE_CATCHUP", "1"),
+    // Disable 3x catch-up bursts on 16 GB RAM; the queue drains at a steady bounded rate.
+    ("VICTORY_TEXTURE_CATCHUP", "0"),
     ("VICTORY_PASSES_HOT", "1"),
     // Foxhound v0.8.2 submit and memory synchronization optimizations.
     ("VICTORY_SUBMIT_SPLIT", "1"),
