@@ -1,12 +1,13 @@
-import { Gamepad2, Library, Settings2 } from "lucide-react";
+import { Gamepad2, Library, ScrollText, Settings2 } from "lucide-react";
 import { motion } from "motion/react";
 
-export type Screen = "play" | "library" | "settings";
+export type Screen = "play" | "library" | "settings" | "patch-notes";
 
 const tabs = [
   { id: "play", label: "Play", icon: Gamepad2 },
   { id: "library", label: "Library", icon: Library },
   { id: "settings", label: "Settings", icon: Settings2 },
+  { id: "patch-notes", label: "Patch notes", icon: ScrollText },
 ] as const;
 
 export function SideRail({ screen, navigate, version }: { screen: Screen; navigate: (s: Screen) => void; version?: string }) {
