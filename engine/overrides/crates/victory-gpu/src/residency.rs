@@ -66,7 +66,7 @@ fn has_growth_reserve(commit: u64, bake: bool) -> bool {
     // Growing a fresh 64 MiB upload block for speculative bindless prefetch
     // requires more headroom than reusing slices already committed inside the
     // staging pool.
-    commit >= if bake { 256 * MIB } else { 1024 * MIB }
+    commit >= if bake { 256 * MIB } else { 768 * MIB }
 }
 
 /// Leave commit for game allocations and submissions already in flight while
@@ -80,7 +80,7 @@ pub(crate) fn admit_texture_pass(bake: bool) -> bool {
 }
 
 fn has_physical_growth_reserve(physical: u64, limited: bool) -> bool {
-    !limited || physical >= 6 * GIB
+    !limited || physical >= 3 * GIB
 }
 
 /// Whether the staging allocator may commit a brand-new OS upload buffer
@@ -92,7 +92,7 @@ pub(crate) fn allow_staging_growth(bake: bool) -> bool {
         return false;
     }
     // Do not commit new speculative upload buffers when a small-RAM PC has
-    // less than 6 GiB physically available. Existing pool blocks remain usable.
+    // less than 3 GiB physically available. Existing pool blocks remain usable.
     if limited_host_ram() && memory_status().is_some_and(|s| !has_physical_growth_reserve(s.ullAvailPhys, true)) {
         return false;
     }
@@ -123,7 +123,7 @@ fn next_pressure(was: bool, physical: u64, commit: u64) -> bool {
     // Keep a 4 GiB physical-memory reserve on 16 GiB-class PCs.
     // Hysteresis prevents rapid toggling while streaming.
     if was {
-        physical < 6 * GIB || commit < 8 * GIB
+        physical < 5 * GIB || commit < 8 * GIB
     } else {
         physical <= 4 * GIB || commit <= 6 * GIB
     }
@@ -176,12 +176,12 @@ pub(crate) fn critical_commit() -> bool {
 /// queue retains unserved slots so they can be retried on later frames.
 pub(crate) fn prefetch_limit(bytes: u64, pressure: bool, critical: bool, limited: bool, _staging: u64) -> u64 {
     if critical {
-        bytes.min(16 << 20)
+        bytes.min(24 << 20)
     } else if pressure {
-        bytes.min(32 << 20)
+        bytes.min(48 << 20)
     } else if limited {
         // Bound speculative staging on small-RAM PCs even before pressure.
-        bytes.min(64 << 20)
+        bytes.min(96 << 20)
     } else {
         bytes
     }
@@ -197,7 +197,7 @@ mod tests {
             (128 * MIB, false, false, false),
             (256 * MIB, true, false, false),
             (512 * MIB, true, true, false),
-            (768 * MIB, true, true, false),
+            (768 * MIB, true, true, true),
             (1024 * MIB, true, true, true),
         ] {
             assert_eq!(has_upload_reserve(commit, true), bake);
@@ -218,22 +218,22 @@ mod tests {
 
     #[test]
     fn speculative_staging_growth_preserves_physical_ram_headroom() {
-        assert!(!has_physical_growth_reserve(4 * GIB, true));
-        assert!(!has_physical_growth_reserve(6 * GIB - 1, true));
-        assert!(has_physical_growth_reserve(6 * GIB, true));
+        assert!(!has_physical_growth_reserve(2 * GIB, true));
+        assert!(!has_physical_growth_reserve(3 * GIB - 1, true));
+        assert!(has_physical_growth_reserve(3 * GIB, true));
         assert!(has_physical_growth_reserve(2 * GIB, false));
     }
 
     #[test]
     fn prefetch_respects_existing_budgets_and_resumes_after_recovery() {
-        assert_eq!(prefetch_limit(512 << 20, false, false, true, GIB), 64 << 20);
-        assert_eq!(prefetch_limit(512 << 20, false, false, true, GIB - 1), 64 << 20);
+        assert_eq!(prefetch_limit(512 << 20, false, false, true, GIB), 96 << 20);
+        assert_eq!(prefetch_limit(512 << 20, false, false, true, GIB - 1), 96 << 20);
         assert_eq!(prefetch_limit(512 << 20, false, false, false, 2 * GIB), 512 << 20);
         assert_eq!(prefetch_limit(0, true, true, false, 0), 0);
         assert_eq!(prefetch_limit(8 << 20, true, true, false, 0), 8 << 20);
-        assert_eq!(prefetch_limit(512 << 20, true, false, false, 0), 32 << 20);
-        assert_eq!(prefetch_limit(512 << 20, true, false, true, 0), 32 << 20);
-        assert_eq!(prefetch_limit(512 << 20, true, true, false, 0), 16 << 20);
+        assert_eq!(prefetch_limit(512 << 20, true, false, false, 0), 48 << 20);
+        assert_eq!(prefetch_limit(512 << 20, true, false, true, 0), 48 << 20);
+        assert_eq!(prefetch_limit(512 << 20, true, true, false, 0), 24 << 20);
         assert_eq!(prefetch_limit(192 << 20, false, false, false, 0), 192 << 20);
     }
 }
