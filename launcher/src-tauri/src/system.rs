@@ -334,7 +334,7 @@ pub fn live_performance(log_dir: PathBuf) -> LivePerformance {
         if let Some(f)=parse_live_frame(line){frames.push(f);}
         if let Some(at)=line.find("textures picked by index, the queue: ") {
             let v=&line[at+37..]; let n:Vec<u64>=v.split(|c:char|!c.is_ascii_digit()).filter(|x|!x.is_empty()).filter_map(|x|x.parse().ok()).take(4).collect();
-            if n.len()>=4 {queue=Some((n[0],n[1],n[2]));}
+            if n.len()>=4 {queue=Some((n[0],n[1],n[3]));}
         }
         if let Some(at)=line.find("the texture queue's room: ") {
             let v=&line[at+26..];
