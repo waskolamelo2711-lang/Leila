@@ -37,8 +37,8 @@ The residency changes:
 - Use hysteresis when leaving pressure so streaming does not oscillate.
 - Limit speculative texture prefetch to 64 MiB on limited-memory PCs, 32 MiB
   under pressure, and 16 MiB under critical commit pressure.
-- Refuse new speculative upload-buffer allocations below 6 GiB of physically
-  available RAM, while continuing to reuse already-committed staging blocks.
+- Refuse new speculative upload-buffer allocations below 3 GiB of physically
+  available RAM, while continuing to reuse already-committed staging blocks. Commit headroom for new non-bake staging blocks is 768 MiB.
 - Keep deferred texture queue entries available for later frames; this does not
   delete texture slots or remove mip levels.
 
@@ -53,8 +53,10 @@ The residency changes:
   When local VRAM has no room, Foxhound can keep texture backing in system
   memory; `VICTORY_TEXTURES_BACK=1` lets it migrate back when VRAM becomes available.
 - Foxhound's limited-host-memory mode is explicitly enabled.
-- The launcher sets `VICTORY_WIDE_THREADS=5` for the Ryzen 5 5600 (12 logical processors), targeting the CPU workers that copy changed title buffers.
-- Texture work is bounded with `VICTORY_TEXTURE_STAGE_MS=8` and `VICTORY_TEXSPK_PASS_MS=5` (the combined texture pass cap per frame). This reserves more CPU time for game submission and reduces copy bursts; deferred texture work remains queued, so newly streamed textures can appear later. These are tuning values to validate in-game, not a measured FPS guarantee.
+- The launcher sets `VICTORY_WIDE_THREADS=4`, matching Foxhound's default worker count on 12 logical processors and leaving CPU time for the game's own threads.
+- Texture work uses `VICTORY_TEXTURE_STAGE_MS=16` and `VICTORY_TEXSPK_PASS_MS=8`; the previous 8/5 ms caps were overly restrictive and could leave a large texture backlog waiting across frames.
+- `VICTORY_TEXTURE_CATCHUP=1` enables Foxhound's documented 3x backlog catch-up when at least 1,024 slots are due, the card has room, and host RAM is not pressured.
+- On limited-RAM PCs, speculative prefetch ceilings are 96 MiB normally, 48 MiB under memory pressure, and 24 MiB under critical commit pressure. New staging growth is allowed with at least 3 GiB physical RAM free; existing staging-pool blocks remain reusable below that threshold. Full mip chains remain enabled. These are tuning values to validate in-game, not a measured FPS guarantee.
 
 ## What is not claimed
 
