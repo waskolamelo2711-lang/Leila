@@ -4,6 +4,7 @@ use crate::{download, engine, system};
 use serde::Serialize;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
+use std::os::windows::process::CommandExt;
 use tauri::AppHandle;
 use winreg::enums::HKEY_LOCAL_MACHINE;
 use winreg::RegKey;
@@ -23,6 +24,27 @@ fn check(id: &str, name: &str, ok: bool, required: bool, detail: impl Into<Strin
     Check { id: id.into(), name: name.into(), ok, required, detail: detail.into(), fix: fix.filter(|_| !ok).map(String::from) }
 }
 
+fn microsoft_signature_valid(path: &Path) -> bool {
+    let Some(windows_dir) = std::env::var_os("WINDIR") else { return false };
+    let powershell = Path::new(&windows_dir)
+        .join("System32")
+        .join("WindowsPowerShell")
+        .join("v1.0")
+        .join("powershell.exe");
+    if !powershell.is_file() {
+        return false;
+    }
+    // Keep the path inside a single-quoted literal; escape embedded quotes.
+    let quoted = path.to_string_lossy().replace("'", "''");
+    let script = format!(
+        r#"$s = Get-AuthenticodeSignature -LiteralPath '{quoted}'; if ($s.Status -ne 'Valid' -or $null -eq $s.SignerCertificate -or $s.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false) -ne 'Microsoft Corporation') { exit 1 }; exit 0"#
+    );
+    std::process::Command::new(powershell)
+        .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", &script])
+        .creation_flags(0x0800_0000)
+        .status()
+        .is_ok_and(|status| status.success())
+}
 fn vc_runtime() -> Option<String> {
     let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
     for path in [
@@ -177,6 +199,10 @@ pub fn fix(app: &AppHandle, id: &str) -> Result<(), String> {
                 emit_progress(app, "fix", "Downloading Visual C++ Runtime", format!("{:.1} MB", got as f64 / 1_048_576.0), got, total);
             };
             download::file(download::VC_REDIST, &to, &mut report)?;
+            if !microsoft_signature_valid(&to) {
+                let _ = std::fs::remove_file(&to);
+                return Err("The Visual C++ installer does not have a valid Microsoft Corporation digital signature. It was not executed.".into());
+            }
             emit_progress(app, "fix", "Installing Visual C++ Runtime", String::new(), 0, 0);
             let status = std::process::Command::new(&to).args(["/install", "/passive", "/norestart"]).status().map_err(|e| e.to_string())?;
             let _ = std::fs::remove_file(&to);
