@@ -5,8 +5,8 @@ This folder builds the **official Foxhound v0.8.2 engine from source**, pinned t
 `2602512ada19aed78b202820ac0a9179eeefcfef`.
 
 The fork does not download or execute a prebuilt engine binary. The Windows
-workflow clones the pinned source, verifies the exact commit, overlays the fork-maintained `residency.rs` source file after checking the
-exact upstream Git blob, and builds `victory.exe` with Cargo.
+workflow clones the pinned source, verifies the exact commit, overlays the fork-maintained `residency.rs` and `main.rs` source files after
+checking each exact upstream Git blob, and builds `victory.exe` with Cargo.
 
 ## Local build
 
@@ -25,8 +25,12 @@ with warnings denied before packaging the launcher.
 
 ## Local patch
 
-`overrides/crates/victory-gpu/src/residency.rs` is the actual maintained
-Foxhound source override. It changes host-memory admission policy:
+The source overrides are actual maintained files in this fork:
+
+- `overrides/crates/victory-gpu/src/residency.rs` changes host-memory admission policy.
+- `overrides/apps/victory/src/main.rs` disables implicit loading of arbitrary DLLs from `%LOCALAPPDATA%\\victory\\mods` (this fork has no mod manager).
+
+The residency changes:
 
 - Enter prefetch pressure earlier, preserving a larger physical-memory reserve.
 - Use hysteresis when leaving pressure so streaming does not oscillate.
