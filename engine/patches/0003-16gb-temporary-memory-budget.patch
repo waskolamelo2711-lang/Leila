@@ -43,14 +43,14 @@ diff --git a/crates/victory-gpu/src/texture.rs b/crates/victory-gpu/src/texture.
 +        let Some(staging) = map.get(&key) else { continue };
 +        let unheld = Arc::strong_count(staging) == 1;
 +        let idle = crate::host::long_ago(staging.used.load(Relaxed), idle_ms, IDLE_FRAMES);
-+        if unheld && (idle || total > budget) {
-+            if let Some(staging) = map.remove(&key) {
++        if unheld && (idle || total > budget)
++            && let Some(staging) = map.remove(&key)
++        {
 +                LET_GO[0].fetch_add(1, Relaxed);
 +                LET_GO[1].fetch_add(staging.bytes, Relaxed);
 +                went += 1;
 +                bytes += staging.bytes;
 +                total = total.saturating_sub(staging.bytes);
-+            }
 +        }
 +    }
      if went > 0 {
