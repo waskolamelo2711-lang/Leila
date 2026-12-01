@@ -39,6 +39,113 @@ try {
     $mainText = $mainText.Substring(0, $loadStart) + "#[cfg(windows)]`nfn load_mods() {}`n`n#[cfg(not(windows))]`nfn load_mods() {}`n"
     [System.IO.File]::WriteAllText($mainFile, $mainText, [System.Text.UTF8Encoding]::new($false))
 
+    # Keep every mip level available, but make speculative texture streaming
+    # more conservative on <=32 GiB hosts. Required uploads and bake inputs
+    # keep their existing priority; deferred queue entries are retried later.
+    $residencyFile = Join-Path $Work 'crates\victory-gpu\src\residency.rs'
+    $residencyText = (Get-Content $residencyFile -Raw).Replace("`r`n", "`n")
+    $oldPressure = @'
+fn next_pressure(was: bool, physical: u64, commit: u64) -> bool {
+    if was {
+        physical < 5 * GIB || commit < 6 * GIB
+    } else {
+        physical <= 3 * GIB || commit <= 4 * GIB
+    }
+}
+'@
+    $newPressure = @'
+fn next_pressure(was: bool, physical: u64, commit: u64) -> bool {
+    // Enter pressure earlier on 16 GiB systems; leave a larger reserve for the game.
+    if was {
+        physical < 6 * GIB || commit < 8 * GIB
+    } else {
+        physical <= 4 * GIB || commit <= 6 * GIB
+    }
+}
+'@
+    if (-not $residencyText.Contains($oldPressure)) { throw 'Could not locate Foxhound host-memory pressure policy' }
+    $residencyText = $residencyText.Replace($oldPressure, $newPressure)
+
+    $oldPrefetch = @'
+pub(crate) fn prefetch_limit(bytes: u64, pressure: bool, critical: bool, limited: bool, staging: u64) -> u64 {
+    if critical {
+        bytes.min(16 << 20)
+    } else if pressure || (limited && staging >= GIB) {
+        bytes.min(64 << 20)
+    } else {
+        bytes
+    }
+}
+'@
+    $newPrefetch = @'
+pub(crate) fn prefetch_limit(bytes: u64, pressure: bool, critical: bool, limited: bool, _staging: u64) -> u64 {
+    if critical {
+        bytes.min(16 << 20)
+    } else if pressure {
+        bytes.min(32 << 20)
+    } else if limited {
+        // Keep speculative staging bounded even before Windows reports pressure.
+        bytes.min(64 << 20)
+    } else {
+        bytes
+    }
+}
+'@
+    if (-not $residencyText.Contains($oldPrefetch)) { throw 'Could not locate Foxhound texture-prefetch budget' }
+    $residencyText = $residencyText.Replace($oldPrefetch, $newPrefetch)
+
+    $oldPressureTests = @'
+    fn either_constraint_enters_pressure_and_both_must_recover() {
+        assert!(next_pressure(false, 12 * GIB, 4 * GIB));
+        assert!(next_pressure(false, 3 * GIB, 16 * GIB));
+        assert!(next_pressure(true, 4 * GIB, 7 * GIB));
+        assert!(next_pressure(true, 6 * GIB, 5 * GIB));
+        assert!(!next_pressure(true, 5 * GIB, 6 * GIB));
+        assert!(!next_pressure(false, 4 * GIB, 5 * GIB));
+    }
+'@
+    $newPressureTests = @'
+    fn either_constraint_enters_pressure_and_both_must_recover() {
+        assert!(next_pressure(false, 12 * GIB, 6 * GIB));
+        assert!(next_pressure(false, 4 * GIB, 16 * GIB));
+        assert!(next_pressure(true, 5 * GIB, 9 * GIB));
+        assert!(next_pressure(true, 7 * GIB, 7 * GIB));
+        assert!(!next_pressure(true, 6 * GIB, 8 * GIB));
+        assert!(!next_pressure(false, 5 * GIB, 7 * GIB));
+    }
+'@
+    if (-not $residencyText.Contains($oldPressureTests)) { throw 'Could not locate Foxhound memory-pressure tests' }
+    $residencyText = $residencyText.Replace($oldPressureTests, $newPressureTests)
+
+    $oldPrefetchTests = @'
+    fn prefetch_respects_existing_budgets_and_resumes_after_recovery() {
+        assert_eq!(prefetch_limit(512 << 20, false, false, true, GIB), 64 << 20);
+        assert_eq!(prefetch_limit(512 << 20, false, false, true, GIB - 1), 512 << 20);
+        assert_eq!(prefetch_limit(512 << 20, false, false, false, 2 * GIB), 512 << 20);
+        assert_eq!(prefetch_limit(0, true, true, false, 0), 0);
+        assert_eq!(prefetch_limit(8 << 20, true, true, false, 0), 8 << 20);
+        assert_eq!(prefetch_limit(512 << 20, true, false, false, 0), 64 << 20);
+        assert_eq!(prefetch_limit(512 << 20, true, true, false, 0), 16 << 20);
+        assert_eq!(prefetch_limit(192 << 20, false, false, false, 0), 192 << 20);
+    }
+'@
+    $newPrefetchTests = @'
+    fn prefetch_respects_existing_budgets_and_resumes_after_recovery() {
+        assert_eq!(prefetch_limit(512 << 20, false, false, true, GIB), 64 << 20);
+        assert_eq!(prefetch_limit(512 << 20, false, false, true, GIB - 1), 64 << 20);
+        assert_eq!(prefetch_limit(512 << 20, false, false, false, 2 * GIB), 512 << 20);
+        assert_eq!(prefetch_limit(0, true, true, false, 0), 0);
+        assert_eq!(prefetch_limit(8 << 20, true, true, false, 0), 8 << 20);
+        assert_eq!(prefetch_limit(512 << 20, true, false, false, 0), 32 << 20);
+        assert_eq!(prefetch_limit(512 << 20, true, false, true, 0), 32 << 20);
+        assert_eq!(prefetch_limit(512 << 20, true, true, false, 0), 16 << 20);
+        assert_eq!(prefetch_limit(192 << 20, false, false, false, 0), 192 << 20);
+    }
+'@
+    if (-not $residencyText.Contains($oldPrefetchTests)) { throw 'Could not locate Foxhound prefetch tests' }
+    $residencyText = $residencyText.Replace($oldPrefetchTests, $newPrefetchTests)
+    [System.IO.File]::WriteAllText($residencyFile, $residencyText, [System.Text.UTF8Encoding]::new($false))
+
     cargo build --release --locked -p victory
     if ($LASTEXITCODE -ne 0) { throw 'Foxhound engine build failed' }
 
