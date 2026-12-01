@@ -31,13 +31,13 @@ try {
     if ($actual -ne $base) { throw "Source revision mismatch: expected $base, got $actual" }
 
     # Overlay the fork-maintained entrypoint: this build does not implicitly load
-    # arbitrary DLLs from %LOCALAPPDATA%\\victory\\mods.
-    $upstreamMain = Join-Path $Work 'apps\\victory\\src\\main.rs'
+    # arbitrary DLLs from %LOCALAPPDATA%\victory\mods.
+    $upstreamMain = Join-Path $Work 'apps\victory\src\main.rs'
     $upstreamMainBlob = (git hash-object $upstreamMain).Trim()
     if ($LASTEXITCODE -ne 0 -or $upstreamMainBlob -ne '9f6c9ca7e24f5c6e0a5a706e23a2297d07859435') {
         throw "Unexpected upstream Foxhound main.rs blob: $upstreamMainBlob"
     }
-    $forkMain = Join-Path $PSScriptRoot 'overrides\\apps\\victory\\src\\main.rs'
+    $forkMain = Join-Path $PSScriptRoot 'overrides\apps\victory\src\main.rs'
     Copy-Item $forkMain $upstreamMain -Force
 
     # Overlay the fork-maintained Foxhound source file on the exact pinned upstream blob.
