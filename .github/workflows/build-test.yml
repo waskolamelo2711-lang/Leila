@@ -1,0 +1,61 @@
+name: Build LEILA test version
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - leila-8gb-optimized
+    paths:
+      - "engine/**"
+      - "launcher/**"
+      - ".github/workflows/build-test.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out LEILA
+        uses: actions/checkout@v4
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: launcher/package-lock.json
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build patched engine and download verified runtime files
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File .\engine\build.ps1
+
+      - name: Install launcher dependencies
+        working-directory: launcher
+        run: npm ci
+
+      - name: Build LEILA launcher
+        working-directory: launcher
+        run: npm run release
+
+      - name: Collect test package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force test-package | Out-Null
+          Copy-Item launcher\src-tauri\target\release\leila.exe test-package\leila.exe
+          Copy-Item launcher\src-tauri\resources\engine test-package\engine -Recurse
+          Get-FileHash test-package\leila.exe -Algorithm SHA256 | Format-List | Out-File test-package\SHA256.txt
+          Get-Content launcher\src-tauri\resources\engine\engine.txt | Out-File test-package\ENGINE-VERSION.txt
+
+      - name: Upload Windows test build
+        uses: actions/upload-artifact@v4
+        with:
+          name: LEILA-8GB-OPTIMIZED-Windows
+          path: test-package
+          if-no-files-found: error
+          retention-days: 14
