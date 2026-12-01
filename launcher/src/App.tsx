@@ -13,6 +13,7 @@ import { UpdateBar } from "./components/UpdateBar";
 import { api, onProgress, onStatus, Options, Progress, Report, Status, View } from "./lib/api";
 import { Library } from "./screens/Library";
 import { Play } from "./screens/Play";
+import { PatchNotes } from "./screens/PatchNotes";
 import { Settings } from "./screens/Settings";
 
 export default function App() {
@@ -150,7 +151,7 @@ export default function App() {
                       onCredits={() => setCredits(true)}
                       onOpen={(w) => void api.openFolder(w).catch((e) => setNotice(String(e)))}
                     />
-                  ) : (
+                  ) : screen === "settings" ? (
                     <Settings
                       view={view}
                       report={report}
@@ -161,6 +162,8 @@ export default function App() {
                       onOpen={(w) => void api.openFolder(w).catch((e) => setNotice(String(e)))}
                       onCredits={() => setCredits(true)}
                     />
+                  ) : (
+                    <PatchNotes />
                   ))}
               </motion.div>
             </AnimatePresence>
