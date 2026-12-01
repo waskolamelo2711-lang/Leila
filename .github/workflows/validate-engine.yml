@@ -39,7 +39,14 @@ jobs:
             Write-Host "Applying $($patch.Name)"
             git -C engine-work -c user.name=leila -c user.email=leila@localhost am --quiet $patch.FullName
             if ($LASTEXITCODE -ne 0) {
-              git -C engine-work am --abort
+              if ($patch.Name -like "0034*") {
+                Write-Host "Context around Pool definition after patch 0033:"
+                $source = git -C engine-work show "HEAD:crates/victory-gpu/src/pool.rs"
+                $source | Select-Object -Skip 185 -First 190
+                Write-Host "Current patch:"
+                git -C engine-work am --show-current-patch=diff
+              }
+              git -C engine-work -c user.name=leila -c user.email=leila@localhost am --abort
               throw "Patch failed: $($patch.Name)"
             }
           }
