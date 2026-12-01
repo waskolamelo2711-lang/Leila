@@ -43,7 +43,15 @@ pub fn installed_version(install: &Path) -> Option<String> {
     std::fs::read_to_string(dir(install).join("engine.txt")).ok().and_then(|t| line(&t, 1))
 }
 
+fn sha256_bytes(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
 fn sha256_file(path: &Path) -> Option<String> {
+    let metadata = std::fs::symlink_metadata(path).ok()?;
+    if !metadata.file_type().is_file() {
+        return None;
+    }
     let mut file = std::fs::File::open(path).ok()?;
     let mut hash = Sha256::new();
     let mut buffer = [0u8; 1024 * 1024];
@@ -57,6 +65,13 @@ fn sha256_file(path: &Path) -> Option<String> {
     Some(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
+fn embedded_files_match(install: &Path) -> bool {
+    embedded::FILES.iter().filter(|(name, _)| *name != "engine.txt").all(|(name, bytes)| {
+        let expected = sha256_bytes(bytes);
+        sha256_file(&dir(install).join(name)).is_some_and(|actual| actual == expected)
+    })
+}
+
 fn valid_sha256(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
 }
@@ -67,6 +82,7 @@ pub fn ready(install: &Path) -> bool {
         return false;
     }
     sha256_file(&exe(install)).is_some_and(|actual| actual.eq_ignore_ascii_case(&expected))
+        && embedded_files_match(install)
 }
 
 pub fn unpack(install: &Path) -> Result<bool, String> {
