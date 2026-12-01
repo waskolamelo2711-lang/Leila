@@ -80,11 +80,16 @@ pub(crate) fn admit_texture_pass(bake: bool) -> bool {
 }
 
 /// Whether the staging allocator may commit a brand-new OS upload buffer
-/// (reusing existing free ranges in already-committed pool blocks stays open
-/// whenever `admit_texture_pass` is true).
+/// for speculative texture work. Reusing free ranges in already-committed pool
+/// blocks remains available; small-RAM PCs also need 6 GiB physically free.
 pub(crate) fn allow_staging_growth(bake: bool) -> bool {
     let now = crate::host::coarse_ms();
     if now < RETRY_UPLOAD_AT.load(Ordering::Relaxed) {
+        return false;
+    }
+    // Do not commit new speculative upload buffers when a small-RAM PC has
+    // less than 6 GiB physically available. Existing pool blocks remain usable.
+    if limited_host_ram() && memory_status().is_some_and(|s| s.ullAvailPhys < 6 * GIB) {
         return false;
     }
     has_growth_reserve(sample_commit(now), bake)
