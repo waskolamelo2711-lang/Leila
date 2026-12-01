@@ -301,7 +301,14 @@ fn preload(app: &AppHandle, shared: &Shared, cfg: &Config, specs: &system::Specs
 
 fn play(app: &AppHandle, shared: &Shared, cfg: &Config, specs: &system::Specs, game_dir: &Path) -> Result<(), String> {
     let exe = engine::exe(&cfg.install_dir);
-    let (_, log) = log_file(cfg, "game")?;
+    let (log_path, mut log) = log_file(cfg, "game")?;
+    writeln!(
+        log,
+        "LEILA_PROFILE=foxhound-v0.8.2; interval=5s; metrics=cpu_submission,gpu_wait,buffer_copy,texture_refresh,copy_back,texture_residency,ram_vram_migration,dxgi_budget"
+    )
+    .map_err(|e| format!("could not write profiling header: {e}"))?;
+    log.flush().map_err(|e| format!("could not flush profiling header: {e}"))?;
+    tracing::info!("Foxhound profiling log: {}", log_path.display());
     let err = log.try_clone().map_err(|e| e.to_string())?;
     let mut cmd = command(cfg, specs, &exe);
     cmd.arg("run")
