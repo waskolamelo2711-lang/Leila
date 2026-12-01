@@ -31,7 +31,7 @@ const BASE: &[(&str, &str)] = &[
     ("VICTORY_WC_NO_BACK_MIN_KB", "1024"),
     ("VICTORY_SOFT_VIEWS", "copies"),
     ("VICTORY_TEXTURE_POOL", "1"),
-    // Emit queue/residency accounting every five seconds when texture VRAM is full.
+    // Emit queue/residency accounting every five seconds when texture VRAM is full; this is diagnostic only.
     ("VICTORY_CARD_ACCOUNTING", "1"),
     ("VICTORY_RIPE_BLOCKS", "0"),
     ("VICTORY_TEXTURE_NO_WAIT", "1"),
