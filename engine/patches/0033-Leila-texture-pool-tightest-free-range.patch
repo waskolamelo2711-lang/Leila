@@ -1,0 +1,74 @@
+From 4a8f0b2f6d2d4d7b8b2f6c0a8e7d9f10 Mon Sep 17 00:00:00 2001
+From: ChatGPT <noreply@openai.com>
+Date: Tue, 1 Dec 2026 12:00:00 +0000
+Subject: [PATCH] Leila: prefer the tightest free texture-pool range
+
+---
+ crates/victory-gpu/src/pool.rs | 38 +++++++++++++++++++++++++++++++-------
+ 1 file changed, 31 insertions(+), 7 deletions(-)
+
+diff --git a/crates/victory-gpu/src/pool.rs b/crates/victory-gpu/src/pool.rs
+index 0000000..0000000 100644
+--- a/crates/victory-gpu/src/pool.rs
++++ b/crates/victory-gpu/src/pool.rs
+@@ -101,15 +101,27 @@ impl Ranges {
+-    /// The lowest place for `len` bytes at a multiple of `align`.
++    /// The tightest place for `len` bytes at a multiple of `align`.
+     fn take(&mut self, len: u64, align: u64) -> Option<u64> {
+-        let (start, size, at) = self.0.iter().find_map(|(&start, &size)| {
++        let mut best: Option<(u64, u64, u64, u64)> = None;
++        for (&start, &size) in self.0.iter() {
+             let at = start.next_multiple_of(align);
+-            (at + len <= start + size).then_some((start, size, at))
+-        })?;
++            if at + len > start + size {
++                continue;
++            }
++            let leftover = start + size - at - len;
++            if leftover == 0 {
++                best = Some((leftover, start, size, at));
++                break;
++            }
++            // Iteration is by ascending start; keep the lowest on a tie.
++            if best.map_or(true, |(left, ..)| leftover < left) {
++                best = Some((leftover, start, size, at));
++            }
++        }
++        let (_, start, size, at) = best?;
+         self.0.remove(&start);
+         if at > start {
+             self.0.insert(start, at - start);
+@@ -35291,6 +35303,30 @@ mod tests {
+     fn ranges_are_cut_aligned_and_join_again() {
+         let mut r = Ranges::new(1024);
+         assert_eq!(r.take(100, 64), Some(0));
+@@
+         r.give(100, 28);
+         assert!(r.whole(1024));
+     }
++
++    #[test]
++    fn a_small_piece_takes_the_tightest_hole() {
++        let mut r = Ranges::new(4096);
++        assert_eq!(r.take(2048, 1), Some(0));
++        assert_eq!(r.take(256, 1), Some(2048));
++        assert_eq!(r.take(1536, 1), Some(2304));
++        r.give(0, 2048);
++        // The exact 256-byte hole is preferred to the large range at zero.
++        assert_eq!(r.take(256, 1), Some(3840));
++        assert_eq!(r.take(2048, 1), Some(0));
++
++        // Equal leftovers are resolved by the lowest address.
++        let mut tie = Ranges::new(1024);
++        for _ in 0..3 {
++            tie.take(256, 1);
++        }
++        tie.give(0, 256);
++        tie.give(512, 256);
++        assert_eq!(tie.take(128, 1), Some(0));
++    }
+ 
+     #[test]
+     fn the_census_counts_what_is_free_resting_and_how_full_blocks_are() {
+-- 
+2.43.0
