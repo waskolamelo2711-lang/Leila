@@ -138,11 +138,9 @@ pub fn environment(cfg: &Config, specs: &system::Specs) -> Vec<(String, String)>
     set("VICTORY_AMBIENT", format!("{:.2}", o.ambient.clamp(0.0, 2.0)));
     set("VICTORY_DISPLAY", if o.fullscreen { "fullscreen".into() } else { "windowed".into() });
 
-    // Foxhound plans against a bounded VRAM budget. Keep 1.5-2 GB free for Windows and the desktop
-    // on an 8 GB card; this is a planning cap, not a texture-quality switch.
-    if specs.gpu.as_ref().is_some_and(|g| g.vram_mb > 0 && g.vram_mb <= 8192) {
-        set("VICTORY_VRAM_BUDGET_MB", "6144".into());
-    }
+    // Let Foxhound query the live WDDM/DXGI budget. A fixed 6 GiB cap can
+    // push textures into shared system memory too early on an 8 GiB card.
+    // Foxhound keeps full mip chains and falls back to PC memory when VRAM is full.
 
     // Full-detail texture loading is the default; explicitly keep on-demand mip loading disabled.
     set("VICTORY_LEVELS_ON_DEMAND", "0".into());
