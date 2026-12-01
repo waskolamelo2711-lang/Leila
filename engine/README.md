@@ -35,8 +35,8 @@ The residency changes:
 
 - Enter prefetch pressure earlier, preserving a larger physical-memory reserve.
 - Use hysteresis when leaving pressure so streaming does not oscillate.
-- Limit speculative texture prefetch to 64 MiB on limited-memory PCs, 32 MiB
-  under pressure, and 16 MiB under critical commit pressure.
+- Limit speculative texture prefetch to 96 MiB on limited-memory PCs, 48 MiB
+  under pressure, and 24 MiB under critical commit pressure.
 - Refuse new speculative upload-buffer allocations below 3 GiB of physically
   available RAM, while continuing to reuse already-committed staging blocks. Commit headroom for new non-bake staging blocks is 768 MiB.
 - Keep deferred texture queue entries available for later frames; this does not
@@ -46,7 +46,7 @@ The residency changes:
 
 - 1080p / Series S low preset, DLSS Performance when Streamline is installed.
 - Frame Generation off; ray tracing off; water-light shader path off.
-- Full mip chains remain enabled (`VICTORY_LEVELS_ON_DEMAND=0`).
+- Full mip chains remain enabled (`VICTORY_LEVELS_ON_DEMAND=0`); this does not promise all mip pages are resident simultaneously while the title streams them.
 - Foxhound uses the live Windows DXGI/WDDM VRAM budget instead of a hard-coded
   6 GiB cap. Its texture-upload staging budget is halved for an 8 GiB-class
   WDDM budget to reduce bursts, while deferred texture slots are retried.
@@ -55,7 +55,7 @@ The residency changes:
 - Foxhound's limited-host-memory mode is explicitly enabled.
 - The launcher sets `VICTORY_WIDE_THREADS=4`, matching Foxhound's default worker count on 12 logical processors and leaving CPU time for the game's own threads.
 - Texture work uses `VICTORY_TEXTURE_STAGE_MS=16` and `VICTORY_TEXSPK_PASS_MS=8`; the previous 8/5 ms caps were overly restrictive and could leave a large texture backlog waiting across frames.
-- `VICTORY_TEXTURE_CATCHUP=1` enables Foxhound's documented 3x backlog catch-up when at least 1,024 slots are due, the card has room, and host RAM is not pressured.
+- `VICTORY_TEXTURE_CATCHUP=1` enables Foxhound's documented 3x backlog catch-up when at least 1,024 slots are due, the card has room, and host RAM is not pressured. `VICTORY_CARD_ACCOUNTING=1` emits a detailed texture/VRAM queue census every five seconds during full-card pressure.
 - On limited-RAM PCs, speculative prefetch ceilings are 96 MiB normally, 48 MiB under memory pressure, and 24 MiB under critical commit pressure. New staging growth is allowed with at least 3 GiB physical RAM free; existing staging-pool blocks remain reusable below that threshold. Full mip chains remain enabled. These are tuning values to validate in-game, not a measured FPS guarantee.
 
 ## What is not claimed
