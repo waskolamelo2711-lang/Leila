@@ -1,0 +1,49 @@
+name: Validate LEILA engine patches
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - leila-8gb-optimized
+    paths:
+      - "engine/BASE"
+      - "engine/patches/**"
+      - ".github/workflows/validate-engine.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  apply-and-build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out LEILA
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Apply the exact pinned engine and LEILA patches
+        shell: pwsh
+        run: |
+          $base = (Get-Content "engine/BASE" -Raw).Trim()
+          git clone --quiet --filter=blob:none https://github.com/trustno1-coder/VIctory-NVIDIA.git engine-work
+          if ($LASTEXITCODE -ne 0) { throw "Could not clone VIctory-NVIDIA" }
+          git -C engine-work fetch --quiet origin $base
+          if ($LASTEXITCODE -ne 0) { throw "Could not fetch pinned base $base" }
+          git -C engine-work checkout --quiet --detach $base
+          if ($LASTEXITCODE -ne 0) { throw "Could not check out pinned base $base" }
+          $patches = Get-ChildItem "engine/patches" -Filter "*.patch" | Sort-Object Name
+          foreach ($patch in $patches) {
+            Write-Host "Applying $($patch.Name)"
+            git -C engine-work -c user.name=leila -c user.email=leila@localhost am --quiet $patch.FullName
+            if ($LASTEXITCODE -ne 0) {
+              git -C engine-work am --abort
+              throw "Patch failed: $($patch.Name)"
+            }
+          }
+
+      - name: Build the patched engine
+        working-directory: engine-work
+        run: cargo build --release --locked -p victory
