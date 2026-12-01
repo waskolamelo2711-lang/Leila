@@ -121,7 +121,7 @@ impl Default for Options {
             preset: "low".into(),
             console: "series-s".into(),
             resolution: "1440".into(),
-            dlss: "quality".into(),
+            dlss: "performance".into(),
             frame_gen: "off".into(),
             frame_gen_x: 2,
             fps_cap: 30,
@@ -209,7 +209,7 @@ mod tests {
         assert_eq!(options.preset, "low");
         assert_eq!(options.console, "series-s");
         assert_eq!(options.fps_cap, 30);
-        assert_eq!(options.dlss, "quality");
+        assert_eq!(options.dlss, "performance");
         assert_eq!(options.frame_gen, "off");
         assert!(!options.ray_tracing);
         assert_eq!(options.graphics.water_reflections, "low");
