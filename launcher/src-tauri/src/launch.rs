@@ -35,6 +35,10 @@ const BASE: &[(&str, &str)] = &[
     ("VICTORY_TEXTURE_NO_WAIT", "1"),
     ("VICTORY_TEXTURE_CATCHUP", "0"),
     ("VICTORY_TEXTURE_STAGE_MS", "16"),
+    // Explicitly enable Foxhound's adaptive RAM budgets for this 16 GB PC.
+    ("VICTORY_RESIDENCY_LIMITED", "1"),
+    // Move PC-memory texture copies back to VRAM when room becomes available.
+    ("VICTORY_TEXTURES_BACK", "1"),
     // Keep every texture mip level enabled. On-demand texture loading can leave textures blurry or missing.
     ("VICTORY_LEVELS_ON_DEMAND", "0"),
     ("VICTORY_PRELUDE_UPLOADS", "1"),
