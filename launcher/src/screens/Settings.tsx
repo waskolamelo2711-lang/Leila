@@ -99,6 +99,13 @@ export function Settings({
   const rtx = Boolean(gpu && gpu.vendor === "NVIDIA" && gpu.name.toUpperCase().includes("RTX"));
   const rtx40 = Boolean(gpu && /RTX\s*(40|50)\d\d/i.test(gpu.name));
   const rtx50 = Boolean(gpu && /RTX\s*50\d\d/i.test(gpu.name));
+  const dlssHint = !rtx
+    ? "Needs an NVIDIA RTX card."
+    : gpu && gpu.vramMb < 10 * 1024
+      ? "Performance is recommended below 10 GB of video memory."
+      : gpu && gpu.vramMb < 20 * 1024
+        ? "Balanced is recommended for 10–19 GB of video memory."
+        : "Quality is recommended for 20 GB or more.";
   const set = (patch: Partial<Options>) => onChange({ ...o, ...patch });
   const setG = (patch: Partial<Graphics>) => onChange({ ...o, preset: "custom", graphics: { ...g, ...patch } });
   const e = report?.estimate;
