@@ -1,4 +1,4 @@
-name: Build LEILA test version
+name: Build LEILA Windows test version
 
 on:
   workflow_dispatch:
