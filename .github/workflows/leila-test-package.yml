@@ -1,23 +1,24 @@
-name: Leila + Foxhound complete Windows test package
+name: SandBar standalone Windows package
 
 on:
   push:
     branches:
-      - agent/freebuff-foxhound-integration
+      - agent/sandbar-standalone
     paths:
       - ".github/workflows/leila-test-package.yml"
-      - "engine/**"
-      - "launcher/**"
+      - "standalone/**"
   workflow_dispatch:
 
 permissions:
   contents: read
-  # Needed to fetch the prebuilt Victory fallback from an earlier run's artifact.
-  actions: read
+
+concurrency:
+  group: sandbar-standalone-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   package:
-    name: Windows x64 complete package
+    name: Windows x64 standalone build
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
@@ -28,185 +29,133 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Verify the checkout is the triggering commit
-        shell: pwsh
-        run: |
-          $head = (& git rev-parse HEAD).Trim()
-          if ($head -ne $env:GITHUB_SHA.ToLower()) {
-            throw "Checked out $head but the run was triggered for $($env:GITHUB_SHA)."
-          }
-          Write-Host "Building Leila $head on $($env:GITHUB_REF_NAME)"
-
-      - name: Install pinned Rust toolchain from Foxhound
-        shell: pwsh
-        run: |
-          rustup toolchain install 1.98.1 --profile minimal --component rustfmt --component clippy
-          rustup default 1.98.1
-          rustup target add x86_64-pc-windows-msvc
-
-      - name: Install Node.js
-        uses: actions/setup-node@v4
+      - name: Checkout pinned SandBar source
+        uses: actions/checkout@v4
         with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: launcher/package-lock.json
+          repository: SandBar-developer/VIctory-SandBar
+          ref: 38c03030cf87d7e94149c45b46fadfb98f4ca3e4
+          path: .sandbar-source
+          persist-credentials: false
 
-      # The upstream Victory repository was taken down (DMCA, 2026-12-01), so engine/build.ps1 can
-      # no longer clone it. The previous engine is taken from this repository's own CI artifact
-      # instead, then checked against its engine.txt and engine/BASE below.
-      - name: Fetch the prebuilt Victory fallback engine
-        uses: actions/download-artifact@v4
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@1.98.1
         with:
-          name: LEILA-8GB-OPTIMIZED-Windows
-          run-id: 46707487285
-          repository: ${{ github.repository }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          path: engine-fallback
+          targets: x86_64-pc-windows-msvc
 
-      - name: Install and verify the Victory fallback
+      - name: Restore Rust build cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: .sandbar-source -> target
+
+      - name: Run SandBar tests
+        working-directory: .sandbar-source
+        shell: pwsh
+        run: cargo test --locked -p victory
+
+      - name: Build optimized Windows executable
+        working-directory: .sandbar-source
+        shell: pwsh
+        run: cargo build --release --locked -p victory
+
+      - name: Add incremental post-session pipeline warm-up
         shell: pwsh
         run: |
-          $source = 'engine-fallback/engine'
-          if (-not (Test-Path "$source/victory.exe")) { throw 'The downloaded artifact has no engine/victory.exe' }
-
-          $lines = @((Get-Content "$source/engine.txt" -Raw) -split "`r?`n" | Where-Object { $_.Trim() })
-          if ($lines.Count -lt 3) { throw 'The fallback engine.txt needs three lines' }
-          $base = (Get-Content engine/BASE -Raw).Trim()
-          if ($lines[0].Trim() -ne $base) { throw "The fallback engine is built from $($lines[0]), not $base" }
-          $hash = (Get-FileHash "$source/victory.exe" -Algorithm SHA256).Hash.ToLower()
-          if ($hash -ne $lines[1].Trim()) { throw 'The fallback engine.txt does not match its victory.exe' }
-          foreach ($dll in 'amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_framegeneration_dx12.dll') {
-            if (-not (Test-Path "$source/amd/$dll")) { throw "The fallback engine is missing amd/$dll" }
+          $path = Join-Path $env:GITHUB_WORKSPACE '.sandbar-source\scripts\play-nvidia.ps1'
+          $content = Get-Content -LiteralPath $path -Raw
+          $lf = [string][char]10
+          $crlf = [string][char]13 + $lf
+          $content = $content.Replace($crlf, $lf)
+          $paramNeedle = '    [switch]$WarmUsed,'
+          if ([regex]::Matches($content, [regex]::Escape($paramNeedle)).Count -ne 1) {
+            throw 'Cannot safely patch pinned launcher: WarmUsed parameter anchor changed.'
           }
-
-          $target = 'launcher/src-tauri/resources/engine'
-          New-Item -ItemType Directory -Force $target | Out-Null
-          Copy-Item "$source/*" $target -Recurse -Force
-          Write-Host "Victory fallback $($lines[0]) victory.exe sha256 $hash"
-
-      - name: Build Foxhound with the Leila overlay
-        shell: pwsh
-        run: .\engine\build-foxhound.ps1
-
-      - name: Verify both engines before the launcher embeds them
-        shell: pwsh
-        run: |
-          $engine = 'launcher/src-tauri/resources/engine'
-          $fox = 'launcher/src-tauri/resources/foxhound'
-
-          $lines = @((Get-Content "$engine/engine.txt" -Raw) -split "`r?`n" | Where-Object { $_.Trim() })
-          if ($lines.Count -lt 3) { throw 'engine.txt needs three lines' }
-          if ((Get-FileHash "$engine/victory.exe" -Algorithm SHA256).Hash.ToLower() -ne $lines[1].Trim()) {
-            throw 'engine.txt does not match the Victory victory.exe'
+          $content = $content.Replace($paramNeedle, $paramNeedle + $lf + '    [switch]$AutoWarmUsed,')
+          $tailNeedle = '    $p.WaitForExit()' + $lf + '    $global:LASTEXITCODE = $p.ExitCode'
+          if ([regex]::Matches($content, [regex]::Escape($tailNeedle)).Count -ne 1) {
+            throw 'Cannot safely patch pinned launcher: game-exit anchor changed.'
           }
+          $tailReplacement = @'
+              $p.WaitForExit()
+              $gameExitCode = $p.ExitCode
+              $global:LASTEXITCODE = $gameExitCode
+              if ($AutoWarmUsed -and $gameExitCode -eq 0 -and $settings.VICTORY_PIPELINE_BOOK -eq '1') {
+                  Write-Host ''
+                  Write-Host 'Preparing only the pipelines used in this session for the next launch...'
+                  $warmJobs = if ($physicalRam -and $physicalRam -le 16GB) { '2' } else { '4' }
+                  $env:VICTORY_WARM_SHARED = '1'
+                  try {
+                      $warmArgs = @('warm', '--used', '--jobs', $warmJobs)
+                      & $victory @warmArgs 2>&1 | ForEach-Object {
+                          $line = "$_"
+                          $writer.WriteLine("# warm-used: $line")
+                          $line
+                      }
+                      $warmExitCode = $LASTEXITCODE
+                      if ($warmExitCode -ne 0) {
+                          Write-Warning "Pipeline warm-up ended with code $warmExitCode. The game completed; missing pipelines will still be created on demand."
+                      } else {
+                          Write-Host 'Used pipelines saved. Unchanged pipelines will be reused on the next launch.'
+                      }
+                  }
+                  finally {
+                      Remove-Item Env:VICTORY_WARM_SHARED -ErrorAction SilentlyContinue
+                  }
+              }
+              $global:LASTEXITCODE = $gameExitCode
+'@
+          $content = $content.Replace($tailNeedle, $tailReplacement.TrimEnd())
+          Set-Content -LiteralPath $path -Value $content -Encoding utf8
+          Write-Host 'The game now starts without full preload and warms only used pipelines after a normal exit.'
 
-          $pin = (Get-Content engine/FOXHOUND -Raw).Trim()
-          $foxLines = @((Get-Content "$fox/foxhound.txt" -Raw) -split "`r?`n" | Where-Object { $_.Trim() })
-          if ($foxLines[0].Trim() -ne $pin) { throw "foxhound.txt was built from $($foxLines[0]), not $pin" }
-          if ((Get-FileHash "$fox/victory.exe" -Algorithm SHA256).Hash.ToLower() -ne $foxLines[1].Trim()) {
-            throw 'foxhound.txt does not match the Foxhound victory.exe'
-          }
-          $caps = @((Get-Content "$fox/capabilities.txt" -Raw) -split "`r?`n" | ForEach-Object { $_.Trim() })
-          foreach ($needed in 'f4-overlay', 'performance-16gb') {
-            if ($caps -notcontains $needed) { throw "capabilities.txt does not list $needed" }
-          }
-
-          Write-Host "Victory: $($lines[0])"
-          Write-Host "Foxhound: $pin"
-          Write-Host "Foxhound victory.exe sha256: $($foxLines[1])"
-
-      - name: Build the launcher interface for the tests
-        shell: pwsh
-        working-directory: launcher
-        run: |
-          npm ci
-          if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
-          npm run build
-          if ($LASTEXITCODE -ne 0) { throw 'the frontend build failed' }
-
-      # These run against the embedded engines: unpack, install path, previous engine untouched,
-      # rollback. LEILA_REQUIRE_BUNDLED makes a missing engine a failure instead of a skip.
-      - name: Test install, fallback and rollback
-        shell: pwsh
-        env:
-          LEILA_REQUIRE_BUNDLED: "1"
-        run: |
-          cargo test --manifest-path launcher/src-tauri/Cargo.toml --lib
-          if ($LASTEXITCODE -ne 0) { throw 'launcher tests failed' }
-
-      - name: Build Leila.exe
-        shell: pwsh
-        working-directory: launcher
-        run: |
-          npm run release
-          if ($LASTEXITCODE -ne 0) { throw 'the launcher build failed' }
-
-      - name: Assemble and verify the complete test package
+      - name: Assemble minimal standalone package
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          .\engine\package-test-build.ps1 -Commit $env:GITHUB_SHA -Branch $env:GITHUB_REF_NAME
-          # $LASTEXITCODE is undefined when the script ran no native command, and
-          # "$null -ne 0" is true, so check the script's success instead.
-          if (-not $?) { throw 'packaging failed' }
+          $root = Join-Path $env:GITHUB_WORKSPACE '.sandbar-source'
+          $out = Join-Path $env:GITHUB_WORKSPACE 'dist\SandBar-Ultimate'
+          New-Item -ItemType Directory -Force -Path (Join-Path $out 'target\release'), (Join-Path $out 'scripts') | Out-Null
+          Copy-Item (Join-Path $root 'target\release\victory.exe') (Join-Path $out 'target\release\victory.exe')
+          Copy-Item (Join-Path $root 'scripts\play-nvidia.ps1') (Join-Path $out 'scripts\play-nvidia.ps1')
+          Copy-Item (Join-Path $root 'scripts\preload-window.ps1') (Join-Path $out 'scripts\preload-window.ps1')
+          Copy-Item (Join-Path $root 'bindings.ini') (Join-Path $out 'bindings.ini')
+          Copy-Item (Join-Path $root 'LICENSE') (Join-Path $out 'LICENSE.txt')
+          Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'standalone\Play-SandBar.ps1') (Join-Path $out 'Play-SandBar.ps1')
+          Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'standalone\Play-SandBar.cmd') (Join-Path $out 'Play-SandBar.cmd')
+          Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'standalone\README-START.txt') (Join-Path $out 'README-START.txt')
+          Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'standalone\SOURCE.txt') (Join-Path $out 'SOURCE.txt')
+          $exe = Join-Path $out 'target\release\victory.exe'
+          $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "SHA256  target/release/victory.exe" | Set-Content -LiteralPath (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii
+          "$hash  target/release/victory.exe" | Add-Content -LiteralPath (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii
+          "Built from SandBar source commit 38c03030cf87d7e94149c45b46fadfb98f4ca3e4" | Set-Content -LiteralPath (Join-Path $out 'BUILD-INFO.txt') -Encoding ascii
+          "Executable SHA-256: $hash" | Add-Content -LiteralPath (Join-Path $out 'BUILD-INFO.txt') -Encoding ascii
 
-      # Unpack the archive the way a user will and check it against its own manifest.
-      - name: Verify the archive contents
+      - name: Update Microsoft Defender signatures and scan package
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $zip = Get-ChildItem dist/leila-foxhound-test/*.zip | Select-Object -First 1
-          $archiveHash = (Get-FileHash $zip.FullName -Algorithm SHA256).Hash.ToLower()
-          $sidecar = Get-Content "$($zip.FullName).sha256" -Raw
-          if ($sidecar -notmatch $archiveHash) { throw 'the .sha256 file does not match the zip' }
-
-          $dir = Join-Path $env:RUNNER_TEMP 'unpacked'
-          if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
-          Expand-Archive $zip.FullName -DestinationPath $dir -Force
-          $root = Get-ChildItem $dir -Directory | Select-Object -First 1
-          if (-not $root) { throw 'the archive has no top-level package folder' }
-          $dir = $root.FullName
-
-          $manifest = Get-Content (Join-Path $dir 'manifest.json') -Raw | ConvertFrom-Json
-          foreach ($required in 'Leila.exe', 'manifest.json', 'README-TEST.md', 'LICENSE.txt', 'foxhound/victory.exe', 'engine/victory.exe') {
-            if (-not (Test-Path (Join-Path $dir $required))) { throw "$required is missing from the archive" }
+          $status = Get-MpComputerStatus -ErrorAction Stop
+          if (-not $status.AntivirusEnabled -or -not $status.RealTimeProtectionEnabled) {
+            throw 'Microsoft Defender antivirus or real-time protection is unavailable; refusing to publish an unscanned binary.'
           }
-          foreach ($entry in $manifest.files) {
-            $path = Join-Path $dir $entry.path
-            if (-not (Test-Path $path)) { throw "$($entry.path) is listed in the manifest but missing from the archive" }
-            if ((Get-FileHash $path -Algorithm SHA256).Hash.ToLower() -ne $entry.sha256) { throw "$($entry.path) does not match its manifest hash" }
+          Update-MpSignature -ErrorAction Stop
+          $updated = Get-MpComputerStatus -ErrorAction Stop
+          Write-Host "Defender engine: $($updated.AMEngineVersion); signatures: $($updated.AntivirusSignatureVersion); updated: $($updated.AntivirusSignatureLastUpdated)"
+          $before = @((Get-MpThreatDetection -ErrorAction SilentlyContinue | ForEach-Object { "$($_.DetectionID)" }))
+          $scanPath = Join-Path $env:GITHUB_WORKSPACE 'dist\SandBar-Ultimate'
+          Start-MpScan -ScanType CustomScan -ScanPath $scanPath -ErrorAction Stop
+          $after = @(Get-MpThreatDetection -ErrorAction SilentlyContinue)
+          $newDetections = @($after | Where-Object { "$($_.DetectionID)" -notin $before })
+          if ($newDetections.Count -gt 0) {
+            $newDetections | Format-List * | Out-String | Write-Host
+            throw 'Microsoft Defender reported a new detection in the generated package; artifact publication is blocked.'
           }
-          if ($manifest.files.Count -lt 6) { throw 'the manifest lists too few files' }
-          if ($manifest.foxhound.commit -ne (Get-Content engine/FOXHOUND -Raw).Trim()) { throw 'the manifest Foxhound commit is not the pinned one' }
-          if ($manifest.leila.commit -ne $env:GITHUB_SHA.ToLower()) { throw 'the manifest Leila commit is not the triggering commit' }
+          Write-Host 'Microsoft Defender custom scan completed with no new detections.'
 
-          Write-Host "Archive verified: $($manifest.files.Count) files, every SHA-256 matches, zip $archiveHash"
-
-      - name: Summarise the package
-        shell: pwsh
-        run: |
-          $zip = Get-ChildItem dist/leila-foxhound-test/*.zip | Select-Object -First 1
-          $manifest = Get-Content (Join-Path $zip.DirectoryName ($zip.BaseName + '/manifest.json')) -Raw | ConvertFrom-Json
-          @(
-            '## Leila + Foxhound complete test package'
-            ''
-            "- Leila commit: ``$($manifest.leila.commit)``"
-            "- Foxhound commit: ``$($manifest.foxhound.commit)`` (v0.8.2)"
-            "- Foxhound capabilities: $($manifest.foxhound.capabilities -join ', ')"
-            "- Victory fallback: ``$($manifest.victoryFallback.baseCommit)``"
-            "- Leila.exe SHA-256: ``$($manifest.leila.sha256)``"
-            "- Foxhound victory.exe SHA-256: ``$($manifest.foxhound.sha256)``"
-            "- Victory victory.exe SHA-256: ``$($manifest.victoryFallback.sha256)``"
-            "- Archive: ``$($zip.Name)`` ($($zip.Length) bytes)"
-            "- Archive SHA-256: ``$((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower())``"
-          ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
-
-      - name: Upload the complete test package
+      - name: Upload scanned Windows package
         uses: actions/upload-artifact@v4
         with:
-          name: leila-foxhound-test-windows-x64
-          path: |
-            dist/leila-foxhound-test/*.zip
-            dist/leila-foxhound-test/*.zip.sha256
+          name: sandbar-ultimate-windows-x64
+          path: dist/SandBar-Ultimate/
           if-no-files-found: error
           retention-days: 14
