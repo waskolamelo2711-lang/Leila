@@ -1,25 +1,44 @@
 diff --git a/crates/victory-gpu/src/host.rs b/crates/victory-gpu/src/host.rs
+index a94b8ba..c6eb00a 100644
 --- a/crates/victory-gpu/src/host.rs
 +++ b/crates/victory-gpu/src/host.rs
-@@ -5308,4 +5308,5 @@
- mod fps;
- mod mark;
+@@ -4662,6 +4662,7 @@ pub(crate) mod indirects;
+ #[cfg(feature = "diagnostics")]
  mod panel;
-+mod leila;
  mod place;
-@@ -11828,2 +11828,3 @@
++mod leila;
+ mod send;
+ pub(crate) use send::{goes_as_words, words_under};
+ #[cfg(feature = "diagnostics")]
+@@ -10828,6 +10829,7 @@ struct Presenter {
+     presents_tearing: bool,
+     #[cfg(feature = "diagnostics")]
      panel: panel::Panel,
 +    leila: leila::Leila,
  }
-@@ -13078,2 +13078,3 @@
+ 
+ /// Whether the swap chain may show a frame at once rather than at the next
+@@ -11628,6 +11630,7 @@ impl Host {
+             };
+             #[cfg(feature = "diagnostics")]
              p.panel.draw(self, copy, &back, (width, height), format);
 +            p.leila.draw(self, copy, &back, (width, height), format);
-             p.fps.frame(crate::streamline::generated_frames());
-@@ -13171,2 +13171,3 @@
+             #[cfg(not(feature = "diagnostics"))]
+             let _ = frame;
+             if composed {
+@@ -11710,6 +11713,7 @@ impl Host {
+             showing.next("the frame meter");
+             #[cfg(feature = "diagnostics")]
              p.panel.frame(p.meter.line_due());
 +            p.leila.frame();
              p.meter.frame(p.hwnd);
-@@ -13274,2 +13274,3 @@
+             showing.end();
+             #[cfg(feature = "diagnostics")]
+@@ -11812,6 +11816,7 @@ impl Host {
+                 presents_tearing: tearing,
+                 #[cfg(feature = "diagnostics")]
                  panel: panel::Panel::new(),
 +                leila: leila::Leila::new(),
              })
+         }
+     }

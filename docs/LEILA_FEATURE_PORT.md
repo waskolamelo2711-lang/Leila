@@ -24,7 +24,7 @@ Foxhound has the corresponding broad extension points, but not the old Leila API
 
 - The GPU host has its own overlay/panel/FPS code, but no Leila F4 presenter or `LeilaActions` bridge.
 - The loader has a Windows exception handler and generic checked patch groups, but no `leila_actions`, `save_probe`, or `save_capture` modules.
-- Foxhound's title-profile format supports version-checked executable patch groups, shader roles and shader-code patches. It does **not** currently describe arbitrary runtime callbacks, a save-cipher tap, or a game-thread action dispatcher.
+- Foxhound v0.8.2 has no title-profile format (the `title-profile` command was removed with it). It does **not** describe arbitrary runtime callbacks, a save-cipher tap, or a game-thread action dispatcher.
 - Foxhound's CLI and launcher use a different run/configuration contract. Leila's current launcher environment cannot simply be forwarded to it.
 
 Therefore this is not a source-file copy. The F4 menu's rendering/input layer can be made title-agnostic, but its action backend and save-capture hook depend on verified title-build metadata and the game's own thread/cipher call sequence.

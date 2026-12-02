@@ -255,7 +255,6 @@ pub fn foxhound_environment(
     cfg: &Config,
     specs: &system::Specs,
     f4_overlay: bool,
-    title_profile: bool,
 ) -> (Vec<(String, String)>, Vec<String>) {
     let o = &cfg.options;
     let mut env: Vec<(String, String)> = Vec::new();
@@ -279,16 +278,13 @@ pub fn foxhound_environment(
         notes.push("F4 menu: this Foxhound build does not carry Leila's overlay".into());
     }
 
-    // A 1440p-tall output and the upscaler route need a title profile with the matching groups
-    // (`run` reads them). Without one Foxhound keeps the program's own output, so nothing is asked.
+    // A 1440p-tall output is an image patch `run` makes itself (`apps/victory/src/native_1440p.rs`
+    // at v0.8.2): there is no external title profile to look for any more, and a build it does not
+    // know is refused with its reason in the log. 4K is the title's own output, so nothing is asked.
     if o.console == "series-x" {
         match o.resolution.as_str() {
-            "4k" => notes.push("4K output: the Foxhound command line has no 4K route at the pinned commit".into()),
-            "1440" if title_profile => set("VICTORY_NATIVE_1440P", "1".into()),
-            "1080to1440" if title_profile => set("VICTORY_RENDER_1080P", "1".into()),
-            "1440" | "1080to1440" => {
-                notes.push("1440p output: needs a title profile for your build; the game's own output is used".into())
-            }
+            "1440" => set("VICTORY_NATIVE_1440P", "1".into()),
+            "1080to1440" => set("VICTORY_RENDER_1080P", "1".into()),
             _ => {}
         }
     }
@@ -524,10 +520,9 @@ fn preload_foxhound(
     specs: &system::Specs,
     game_dir: &Path,
     notes: &[String],
-    title_profile: bool,
     plan: PreloadPlan,
 ) -> Result<PreloadDone, String> {
-    let (env, _) = foxhound_environment(cfg, specs, has_f4_overlay(cfg), title_profile);
+    let (env, _) = foxhound_environment(cfg, specs, has_f4_overlay(cfg));
     let (_, mut log) = log_file(cfg, "preload")?;
     note_block(&mut log, Backend::Foxhound, notes);
     let _ = writeln!(
@@ -671,9 +666,8 @@ fn play_foxhound(
     specs: &system::Specs,
     game_dir: &Path,
     notes: &[String],
-    title_profile: bool,
 ) -> Result<(), String> {
-    let (mut env, _) = foxhound_environment(cfg, specs, has_f4_overlay(cfg), title_profile);
+    let (mut env, _) = foxhound_environment(cfg, specs, has_f4_overlay(cfg));
     // A run writes down the pipelines it made, so the next preload can build them ahead.
     env.push(("VICTORY_PIPELINE_BOOK".into(), "1".into()));
     let (_, mut log) = log_file(cfg, "game")?;
@@ -707,26 +701,6 @@ fn play_foxhound(
             None => return Ok(()),
         }
     }
-}
-
-/// `victory title-profile status <exe>`: one line, `loaded <folder>` when a profile matches this
-/// executable. Without one, Foxhound keeps the program's own output and ignores the 1440p route.
-fn title_profile_loaded(cfg: &Config, _specs: &system::Specs) -> bool {
-    let Some(game_dir) = &cfg.game_dir else { return false };
-    let mut env: Vec<(String, String)> = Vec::new();
-    env.push(("VICTORY_CACHE_DIR".into(), cfg.cache_dir().to_string_lossy().into_owned()));
-    env.push(("VICTORY_DATA_DIR".into(), cfg.data_dir().to_string_lossy().into_owned()));
-    if let Some(game) = &cfg.game_dir {
-        env.push(("VICTORY_GAME_DIR".into(), game.to_string_lossy().into_owned()));
-    }
-    let mut cmd = command(cfg, Backend::Foxhound, env);
-    cmd.arg("title-profile").arg("status").arg(game_dir.join(GAME_EXE));
-    cmd.stdout(Stdio::piped()).stderr(Stdio::null());
-    let output = match cmd.output() {
-        Ok(o) => o,
-        Err(_) => return false,
-    };
-    String::from_utf8_lossy(&output.stdout).lines().next().is_some_and(|l| l.trim().starts_with("loaded "))
 }
 
 fn prepare_and_play(app: &AppHandle, shared: &Shared, backend: Backend) -> Result<(), String> {
@@ -770,7 +744,7 @@ fn prepare_and_play(app: &AppHandle, shared: &Shared, backend: Backend) -> Resul
     if specs.os_build < 22000 && !core.is_file() {
         emit_progress(app, "download", "Downloading Microsoft's Direct3D 12 runtime (Windows 10)", "About 22 MB, once".into(), 0, 0);
         let env = match backend {
-            Backend::Foxhound => foxhound_environment(&cfg, &specs, has_f4_overlay(&cfg), title_profile_loaded(&cfg, &specs)).0,
+            Backend::Foxhound => foxhound_environment(&cfg, &specs, has_f4_overlay(&cfg)).0,
             Backend::Victory => environment(&cfg, &specs),
         };
         let status = command(&cfg, backend, env)
@@ -787,13 +761,9 @@ fn prepare_and_play(app: &AppHandle, shared: &Shared, backend: Backend) -> Resul
     emit_progress(app, "settings", "Applying your settings", String::new(), 0, 0);
     let _ = game_settings::apply(&cfg.data_dir(), &cfg.options);
 
-    let title_profile = match backend {
-        Backend::Foxhound => title_profile_loaded(&cfg, &specs),
-        Backend::Victory => false,
-    };
     let (mut notes, shader_key, warm_key, version) = match backend {
         Backend::Foxhound => {
-            let (_, notes) = foxhound_environment(&cfg, &specs, has_f4_overlay(&cfg), title_profile);
+            let (_, notes) = foxhound_environment(&cfg, &specs, has_f4_overlay(&cfg));
             let translator = foxhound::translator().unwrap_or_default();
             let key = format!("foxhound:{translator}");
             let warm = format!("foxhound-warm:{translator}");
@@ -825,7 +795,7 @@ fn prepare_and_play(app: &AppHandle, shared: &Shared, backend: Backend) -> Resul
         );
         match backend {
             Backend::Foxhound => {
-                let done = preload_foxhound(app, shared, &cfg, &specs, &game_dir, &notes, title_profile, plan)?;
+                let done = preload_foxhound(app, shared, &cfg, &specs, &game_dir, &notes, plan)?;
                 cfg = Config::load();
                 if done.shaders {
                     cfg.preloaded = Some(shader_key.clone());
@@ -859,7 +829,7 @@ fn prepare_and_play(app: &AppHandle, shared: &Shared, backend: Backend) -> Resul
                 cfg.pipelines_warmed = None;
                 cfg.save()?;
             }
-            play_foxhound(app, shared, &cfg, &specs, &game_dir, &notes, title_profile)?
+            play_foxhound(app, shared, &cfg, &specs, &game_dir, &notes)?
         }
         Backend::Victory => play(app, shared, &cfg, &specs, &game_dir)?,
     }
@@ -981,7 +951,7 @@ mod tests {
     #[test]
     fn foxhound_gets_only_the_switches_it_reads() {
         let cfg = config();
-        let (env, notes) = foxhound_environment(&cfg, &specs(), false, false);
+        let (env, notes) = foxhound_environment(&cfg, &specs(), false);
         let get = |name: &str| env.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone());
         assert_eq!(get("VICTORY_CACHE_DIR").as_deref(), Some(r"C:\Leila\cache"));
         assert_eq!(get("VICTORY_DATA_DIR").as_deref(), Some(r"C:\Leila\data"));
@@ -1000,24 +970,33 @@ mod tests {
     }
 
     #[test]
-    fn a_title_profile_allows_the_1440p_switches() {
+    fn the_1440p_switches_are_asked_for_on_the_series_x_only() {
         let mut cfg = config();
+        // The default profile is Series S: no 1440p route is asked for.
+        assert!(!foxhound_environment(&cfg, &specs(), false).0.iter().any(|(k, _)| k == "VICTORY_NATIVE_1440P"));
         cfg.options.console = "series-x".into();
         cfg.options.resolution = "1440".into();
-        let (env, _) = foxhound_environment(&cfg, &specs(), false, true);
+        let (env, notes) = foxhound_environment(&cfg, &specs(), false);
         assert!(env.iter().any(|(k, v)| k == "VICTORY_NATIVE_1440P" && v == "1"));
+        // v0.8.2 patches the image itself: nothing is held back for a missing title profile.
+        assert!(!notes.iter().any(|n| n.contains("1440p")));
         cfg.options.resolution = "1080to1440".into();
-        let (env, _) = foxhound_environment(&cfg, &specs(), false, true);
+        let (env, _) = foxhound_environment(&cfg, &specs(), false);
         assert!(env.iter().any(|(k, v)| k == "VICTORY_RENDER_1080P" && v == "1"));
+        // 4K is the title's own output: neither switch.
+        cfg.options.resolution = "4k".into();
+        let (env, notes) = foxhound_environment(&cfg, &specs(), false);
+        assert!(!env.iter().any(|(k, _)| k == "VICTORY_NATIVE_1440P" || k == "VICTORY_RENDER_1080P"));
+        assert!(!notes.iter().any(|n| n.contains("4K")));
     }
 
     #[test]
     fn the_mod_menu_is_asked_for_only_when_the_build_carries_it() {
         let cfg = config();
-        let (env, notes) = foxhound_environment(&cfg, &specs(), true, false);
+        let (env, notes) = foxhound_environment(&cfg, &specs(), true);
         assert!(env.iter().any(|(k, v)| k == "VICTORY_LEILA_MENU" && v == "1"));
         assert!(!notes.iter().any(|n| n.contains("F4 menu")));
-        let (env, _) = foxhound_environment(&cfg, &specs(), false, false);
+        let (env, _) = foxhound_environment(&cfg, &specs(), false);
         assert!(!env.iter().any(|(k, _)| k == "VICTORY_LEILA_MENU"));
     }
 

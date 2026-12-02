@@ -20,7 +20,7 @@ Leila currently builds a patched VIctory-NVIDIA checkout from `engine/BASE` and 
 
 Foxhound is not a drop-in replacement. Its workspace is split into `victory-core`, `victory-pe`, `victory-loader`, `victory-hle`, `victory-gpu`, `victory-shader`, `victory-formats`, `victory-pipeline`, `victory-profile`, `victory-game`, and the `apps/victory` CLI. Its launcher is a standalone C# WinForms application; Leila should **not** replace its Tauri launcher with that application.
 
-Foxhound's CLI exposes `shaders`, `warm`, `run`, `title-profile status/install`, `get-d3d12`, and cache/diagnostic commands. Leila currently expects a `victory.exe` with `preload` and `run` flows and a three-line `engine.txt` manifest. The build, preload, profile, environment and version contracts must therefore be adapted together.
+Foxhound's CLI exposes `shaders`, `warm`, `run`, `get-d3d12`, and diagnostic commands (v0.8.2 dropped `title-profile` and `caches`). Leila currently expects a `victory.exe` with `preload` and `run` flows and a three-line `engine.txt` manifest. The build, preload, profile, environment and version contracts must therefore be adapted together.
 
 ## Preserve / port matrix
 
@@ -108,7 +108,7 @@ Do not publish a release until all gates pass:
 ## Current blockers / known unknowns
 
 - Old Leila patches are based on a different engine layout and cannot be applied with `git am` to Foxhound.
-- Foxhound's title-profile format does not automatically reproduce Leila's custom F4 menu and save-capture implementation.
+- Foxhound v0.8.2 has no title-profile format: Leila's custom F4 menu and save-capture implementation need engine-side support of their own.
 - Foxhound documents 8 GB VRAM as constrained and dense scenes below 30 FPS even on its stronger test PC; the target is to improve stability and reduce stalls, not to promise a fixed frame rate.
 - A successful GitHub source fetch is not a successful Windows build or game test. Those must be performed on a Windows machine with the required toolchain and the user's own game files.
 

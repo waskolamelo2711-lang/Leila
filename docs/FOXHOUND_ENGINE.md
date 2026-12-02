@@ -3,8 +3,8 @@
 Status: adapter, install/update and fallback implemented in the launcher. A Windows build of the
 engine and an in-game run still have to be done on a machine with the game files.
 
-Pinned upstream: `readmet3xt-lab/foxhound@7dbcdcb1db820785b7134db9a33a34c2c6a9b64d`
-(`engine/FOXHOUND`), GPL-3.0-or-later. Leila's F4 GPU overlay is applied by
+Pinned upstream: `readmet3xt-lab/foxhound@2602512ada19aed78b202820ac0a9179eeefcfef`, release
+`v0.8.2` (`engine/FOXHOUND`), GPL-3.0-or-later. Leila's F4 GPU overlay is applied by
 `engine/build-foxhound.ps1` through `engine/apply-foxhound-overlay.ps1`.
 
 ## What was verified in the Foxhound source at that commit
@@ -15,13 +15,18 @@ Pinned upstream: `readmet3xt-lab/foxhound@7dbcdcb1db820785b7134db9a33a34c2c6a9b6
 | `victory warm [--jobs N] [--limit N] [--again] [--used]` | `main.rs`, `warm::run` | host pipelines recorded by earlier runs |
 | `victory run <exe> --console series-s\|series-x --execute` | `main.rs`, `run::run` | the game itself |
 | `victory get-d3d12` | `main.rs`, `agility::get_d3d12` | Direct3D 12 runtime on Windows 10, written into `D3D12` beside `victory.exe` |
-| `victory title-profile status <exe>` | `main.rs`, `title_profile::command` | one line, `loaded <folder>` / `not-loaded`; gates the 1440p switches |
+
+`v0.8.2` removed the `title-profile` subcommand Leila used to call, and `caches`. The 1440p
+output is now an image patch `run` applies itself (`apps/victory/src/native_1440p.rs`): it checks
+every field against the retail build it knows, and refuses another build with its reason instead
+of patching it, so the adapter no longer probes for a profile before asking for 1440p.
 
 Environment variables read at that commit (checked in `crates/victory-core/src/config.rs`,
 `crates/victory-hle/src/streamline.rs`, `crates/victory-gpu/src/host.rs`):
 
 - paths: `VICTORY_GAME_DIR`, `VICTORY_CACHE_DIR`, `VICTORY_DATA_DIR`;
-- display/light: `VICTORY_NATIVE_1440P`, `VICTORY_RENDER_1080P`, `VICTORY_AMBIENT`,
+- display/light: `VICTORY_NATIVE_1440P`, `VICTORY_RENDER_1080P` (Series X only: `run` refuses
+  them on Series S, and only the retail build is patched), `VICTORY_AMBIENT`,
   `VICTORY_BVH_BUILDER`, `VICTORY_FRAME_INTERVAL_MS`;
 - upscaling: `VICTORY_DLSS`, `VICTORY_DLSS_MODE`, `VICTORY_STREAMLINE_DIR`,
   `VICTORY_FRAMEGEN`, `VICTORY_FSR_FRAMEGEN`, `VICTORY_FIDELITYFX_DIR`,
@@ -88,5 +93,6 @@ or on the previous engine — even when the killed process reports a non-zero co
 - Build `resources/foxhound` on Windows and run the game: `.\engine\build-foxhound.ps1`.
 - Port the options listed as unavailable (fullscreen, mouse/keyboard, English layout, save JSON,
   watchdog, water light) into Foxhound behind the same adapter, or leave them off explicitly.
-- F4 overlay game actions still need the external, executable-checked title profile; the GPU
+- F4 overlay game actions still need the game-side bridge (`host::leila::provide`) and an
+  executable check of our own: v0.8.2 has no title-profile format to describe them, and the GPU
   overlay alone does not dispatch them.
