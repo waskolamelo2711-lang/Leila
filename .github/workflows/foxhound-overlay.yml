@@ -1,0 +1,48 @@
+name: Foxhound F4 overlay build
+
+on:
+  push:
+    branches:
+      - feature/foxhound-base-8gb-optimization
+    paths:
+      - "engine/foxhound-overlay/**"
+      - "engine/apply-foxhound-overlay.ps1"
+      - "engine/build-foxhound-stage.ps1"
+      - ".github/workflows/foxhound-overlay.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Windows x64 / MSVC / D3D12 shaders
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Leila
+        uses: actions/checkout@v4
+        with:
+          ref: feature/foxhound-base-8gb-optimization
+
+      - name: Install pinned Rust toolchain from Foxhound
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal --component rustfmt --component clippy
+          rustup default 1.98.1
+          rustup target add x86_64-pc-windows-msvc
+
+      - name: Build Foxhound with Leila F4 overlay
+        shell: pwsh
+        run: .\engine\build-foxhound-stage.ps1
+
+      - name: Upload staging binary and manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: foxhound-f4-overlay-windows-x64
+          path: |
+            launcher/src-tauri/resources/foxhound-staging/victory.exe
+            launcher/src-tauri/resources/foxhound-staging/foxhound-staging.txt
+            launcher/src-tauri/resources/foxhound-staging/LICENSE.txt
+          if-no-files-found: error
+          retention-days: 7
