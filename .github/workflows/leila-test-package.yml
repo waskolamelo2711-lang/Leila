@@ -74,35 +74,36 @@ jobs:
           if ([regex]::Matches($content, [regex]::Escape($tailNeedle)).Count -ne 1) {
             throw 'Cannot safely patch pinned launcher: game-exit anchor changed.'
           }
-          $tailReplacement = @'
-              $p.WaitForExit()
-              $gameExitCode = $p.ExitCode
-              $global:LASTEXITCODE = $gameExitCode
-              if ($AutoWarmUsed -and $gameExitCode -eq 0 -and $settings.VICTORY_PIPELINE_BOOK -eq '1') {
-                  Write-Host ''
-                  Write-Host 'Preparing only the pipelines used in this session for the next launch...'
-                  $warmJobs = if ($physicalRam -and $physicalRam -le 16GB) { '2' } else { '4' }
-                  $env:VICTORY_WARM_SHARED = '1'
-                  try {
-                      $warmArgs = @('warm', '--used', '--jobs', $warmJobs)
-                      & $victory @warmArgs 2>&1 | ForEach-Object {
-                          $line = "$_"
-                          $writer.WriteLine("# warm-used: $line")
-                          $line
-                      }
-                      $warmExitCode = $LASTEXITCODE
-                      if ($warmExitCode -ne 0) {
-                          Write-Warning "Pipeline warm-up ended with code $warmExitCode. The game completed; missing pipelines will still be created on demand."
-                      } else {
-                          Write-Host 'Used pipelines saved. Unchanged pipelines will be reused on the next launch.'
-                      }
-                  }
-                  finally {
-                      Remove-Item Env:VICTORY_WARM_SHARED -ErrorAction SilentlyContinue
-                  }
-              }
-              $global:LASTEXITCODE = $gameExitCode
-'@
+          $tailLines = @(
+            '    $p.WaitForExit()'
+            '    $gameExitCode = $p.ExitCode'
+            '    $global:LASTEXITCODE = $gameExitCode'
+            '    if ($AutoWarmUsed -and $gameExitCode -eq 0 -and $settings.VICTORY_PIPELINE_BOOK -eq ''1'') {'
+            '        Write-Host ''''
+            '        Write-Host ''Preparing only the pipelines used in this session for the next launch...'''
+            '        $warmJobs = if ($physicalRam -and $physicalRam -le 16GB) { ''2'' } else { ''4'' }'
+            '        $env:VICTORY_WARM_SHARED = ''1'''
+            '        try {'
+            '            $warmArgs = @(''warm'', ''--used'', ''--jobs'', $warmJobs)'
+            '            & $victory @warmArgs 2>&1 | ForEach-Object {'
+            '                $line = "$_"'
+            '                $writer.WriteLine("# warm-used: $line")'
+            '                $line'
+            '            }'
+            '            $warmExitCode = $LASTEXITCODE'
+            '            if ($warmExitCode -ne 0) {'
+            '                Write-Warning "Pipeline warm-up ended with code $warmExitCode. The game completed; missing pipelines will still be created on demand."'
+            '            } else {'
+            '                Write-Host ''Used pipelines saved. Unchanged pipelines will be reused on the next launch.'''
+            '            }'
+            '        }'
+            '        finally {'
+            '            Remove-Item Env:VICTORY_WARM_SHARED -ErrorAction SilentlyContinue'
+            '        }'
+            '    }'
+            '    $global:LASTEXITCODE = $gameExitCode'
+          )
+          $tailReplacement = $tailLines -join $lf
           $content = $content.Replace($tailNeedle, $tailReplacement.TrimEnd())
           Set-Content -LiteralPath $path -Value $content -Encoding utf8
           Write-Host 'The game now starts without full preload and warms only used pipelines after a normal exit.'
