@@ -6,6 +6,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter};
 
@@ -84,6 +85,17 @@ pub struct Status {
 pub struct Shared {
     pub child: Mutex<Option<Child>>,
     pub busy: Mutex<bool>,
+    /// The player pressed Stop. A run ended that way is not a failure: nothing falls back to the
+    /// other engine, and the game is not started again.
+    pub stopped: AtomicBool,
+}
+
+impl Shared {
+    /// Whether the player pressed Stop since this launch began (`prepare_and_play` clears it when
+    /// a launch starts, so the flag only ever speaks for the run it was set in).
+    pub fn stopped(&self) -> bool {
+        self.stopped.load(Ordering::SeqCst)
+    }
 }
 
 /// The engine that starts the game. `Foxhound` is the one Leila now builds; `Victory` is the
@@ -385,7 +397,11 @@ fn note_block(log: &mut std::fs::File, backend: Backend, notes: &[String]) {
     }
 }
 
-/// Runs a child whose stdout is read line by line into the log, and hands each line to `on_line`.
+/// Runs a child whose output is read line by line into the log, and hands its own lines to
+/// `on_line`. Standard error is drained on a thread of its own, prefixed, into the same log: a
+/// preload that fails says why there instead of into nothing, and a full error pipe can never
+/// block the child.
+///
 /// The child stays in `Shared` so Stop can kill it.
 fn run_logged(
     shared: &Shared,
@@ -393,15 +409,31 @@ fn run_logged(
     log: &mut std::fs::File,
     mut on_line: impl FnMut(&str),
 ) -> Result<(), String> {
-    cmd.stdout(Stdio::piped()).stderr(Stdio::null());
+    let errors = log.try_clone().map_err(|e| format!("could not write to the log: {e}"))?;
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| format!("could not start the engine: {e}"))?;
     let stdout = child.stdout.take().ok_or("no output from the engine")?;
+    let stderr = child.stderr.take();
+    let drain = stderr.map(|stderr| {
+        let mut sink = errors;
+        std::thread::spawn(move || {
+            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                // Not `error:`: the engine writes its own tracing lines there too, and a line that
+                // is not a failure must not read as one.
+                let _ = writeln!(sink, "stderr: {line}");
+            }
+            let _ = sink.flush();
+        })
+    });
     *shared.child.lock().unwrap() = Some(child);
     for line in BufReader::new(stdout).lines().map_while(Result::ok) {
         let _ = writeln!(log, "{line}");
         on_line(line.trim());
     }
     let status = shared.child.lock().unwrap().take().map(|mut c| c.wait());
+    if let Some(drain) = drain {
+        let _ = drain.join();
+    }
     match status {
         Some(Ok(s)) if s.success() => Ok(()),
         Some(Ok(s)) => Err(format!("the engine stopped ({s})")),
@@ -441,9 +473,50 @@ fn preload(app: &AppHandle, shared: &Shared, cfg: &Config, specs: &system::Specs
     })
 }
 
-/// `victory shaders <folder>` then `victory warm`: the two commands Foxhound's CLI has for the
+/// What a launch still has to do before Foxhound starts the game.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct PreloadPlan {
+    /// `victory shaders`: the translation cache is for another engine or another translator.
+    shaders: bool,
+    /// `victory warm`: pipelines earlier runs wrote down have not been made yet.
+    warm: bool,
+}
+
+impl PreloadPlan {
+    fn any(self) -> bool {
+        self.shaders || self.warm
+    }
+}
+
+/// What `preload_foxhound` did, so `prepare_and_play` writes the mark of each step that finished.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct PreloadDone {
+    shaders: bool,
+    warm: bool,
+}
+
+/// The shader translation and the pipeline warm-up have a mark each. `victory run` keeps writing
+/// the pipelines it makes into the book (`VICTORY_PIPELINE_BOOK=1`), after the translation was
+/// done, so a translated cache says nothing about them: the warm belongs to the launch after the
+/// run that wrote them, not to the translation's mark.
+fn preload_plan(shaders_done: bool, warmed: Option<&str>, warm_key: &str) -> PreloadPlan {
+    PreloadPlan { shaders: !shaders_done, warm: warmed != Some(warm_key) }
+}
+
+/// Whether a warm that ended well settles its mark. With no pipeline in the book yet (the first
+/// run has not written any down), there was nothing to warm: the next launch must try again.
+fn warm_is_done(ended_well: bool, in_book: u64) -> bool {
+    ended_well && in_book > 0
+}
+
+/// `victory shaders <folder>` and `victory warm`: the two commands Foxhound's CLI has for the
 /// work Leila's old `preload` did. The output lines parsed here are the ones printed by
 /// `translate::precompile` and `warm::run` at the pinned commit.
+///
+/// `warm` resumes: what it made is kept in `warm-done.txt` under a fingerprint of the translator,
+/// the driver and the program, and a later warm makes nothing again that is listed there (and
+/// skips what `warm-bad.txt` names as refused). Running it again after a run is therefore cheap
+/// and completes what the run added.
 fn preload_foxhound(
     app: &AppHandle,
     shared: &Shared,
@@ -452,41 +525,69 @@ fn preload_foxhound(
     game_dir: &Path,
     notes: &[String],
     title_profile: bool,
-) -> Result<(), String> {
+    plan: PreloadPlan,
+) -> Result<PreloadDone, String> {
     let (env, _) = foxhound_environment(cfg, specs, has_f4_overlay(cfg), title_profile);
     let (_, mut log) = log_file(cfg, "preload")?;
     note_block(&mut log, Backend::Foxhound, notes);
+    let _ = writeln!(
+        log,
+        "preload: shaders {}, pipelines {}",
+        if plan.shaders { "to translate" } else { "already translated" },
+        if plan.warm { "to warm" } else { "already warm" }
+    );
+    let mut done = PreloadDone::default();
 
-    let cached = Regex::new(r"^(\d+) shaders in the cache, (\d+) do not translate").unwrap();
-    emit_progress(app, "preload", "Translating shaders", "Starting".into(), 0, 0);
-    let mut cmd = command(cfg, Backend::Foxhound, env.clone());
-    cmd.arg("shaders").arg(game_dir);
-    run_logged(shared, cmd, &mut log, |line| {
-        if let Some(c) = cached.captures(line) {
-            let n: u64 = c[1].parse().unwrap_or(0);
-            emit_progress(app, "preload", "Translating shaders", format!("{n} shaders in the cache"), n, 0);
-        }
-    })?;
-
-    // Pipelines a run wrote down (`VICTORY_PIPELINE_BOOK=1` is set for every run) are made here.
-    // Failing to warm them is not fatal: a run makes the ones it needs itself.
-    let known = Regex::new(r"^(\d+) pipelines known, \d+ made before .*; (\d+) to make").unwrap();
-    let made = Regex::new(r"^(\d+) of (\d+), [\d.]+ s$").unwrap();
-    emit_progress(app, "preload", "Building pipelines", "Starting".into(), 0, 0);
-    let mut cmd = command(cfg, Backend::Foxhound, env);
-    cmd.arg("warm");
-    if let Err(e) = run_logged(shared, cmd, &mut log, |line| {
-        if let Some(c) = known.captures(line) {
-            let t: u64 = c[2].parse().unwrap_or(0);
-            emit_progress(app, "preload", "Building pipelines", format!("0 of {t}"), 0, t);
-        } else if let Some(c) = made.captures(line) {
-            let (n, t): (u64, u64) = (c[1].parse().unwrap_or(0), c[2].parse().unwrap_or(0));
-            emit_progress(app, "preload", "Building pipelines", format!("{n} of {t}"), n, t);
-        }
-    }) {
-        let _ = writeln!(log, "pipeline warm-up did not finish: {e}");
+    if plan.shaders {
+        let cached = Regex::new(r"^(\d+) shaders in the cache, (\d+) do not translate").unwrap();
+        emit_progress(app, "preload", "Translating shaders", "Starting".into(), 0, 0);
+        let mut cmd = command(cfg, Backend::Foxhound, env.clone());
+        cmd.arg("shaders").arg(game_dir);
+        run_logged(shared, cmd, &mut log, |line| {
+            if let Some(c) = cached.captures(line) {
+                let n: u64 = c[1].parse().unwrap_or(0);
+                emit_progress(app, "preload", "Translating shaders", format!("{n} shaders in the cache"), n, 0);
+            }
+        })?;
+        done.shaders = true;
     }
-    Ok(())
+
+    if plan.warm {
+        // Failing to warm them is not fatal: a run makes the ones it needs itself. It is written
+        // to the log, and the mark stays clear so the next launch tries again.
+        let known = Regex::new(r"^(\d+) pipelines known, \d+ made before .*; (\d+) to make").unwrap();
+        let made = Regex::new(r"^(\d+) of (\d+), [\d.]+ s$").unwrap();
+        let mut in_book = 0u64;
+        emit_progress(app, "preload", "Building pipelines", "Starting".into(), 0, 0);
+        let mut cmd = command(cfg, Backend::Foxhound, env);
+        cmd.arg("warm");
+        let ended = run_logged(shared, cmd, &mut log, |line| {
+            if let Some(c) = known.captures(line) {
+                in_book = c[1].parse().unwrap_or(0);
+                let t: u64 = c[2].parse().unwrap_or(0);
+                emit_progress(app, "preload", "Building pipelines", format!("0 of {t}"), 0, t);
+            } else if let Some(c) = made.captures(line) {
+                let (n, t): (u64, u64) = (c[1].parse().unwrap_or(0), c[2].parse().unwrap_or(0));
+                emit_progress(app, "preload", "Building pipelines", format!("{n} of {t}"), n, t);
+            }
+        });
+        let ended_well = match ended {
+            Ok(()) => true,
+            Err(e) => {
+                let _ = writeln!(log, "pipeline warm-up did not finish: {e}");
+                false
+            }
+        };
+        done.warm = warm_is_done(ended_well, in_book);
+        if !done.warm && ended_well {
+            let _ = writeln!(
+                log,
+                "no pipeline written down yet: the first run writes them and the next launch warms them"
+            );
+        }
+    }
+    let _ = writeln!(log, "preload done: shaders {}, pipelines {}", done.shaders, done.warm);
+    Ok(done)
 }
 
 fn play(app: &AppHandle, shared: &Shared, cfg: &Config, specs: &system::Specs, game_dir: &Path) -> Result<(), String> {
@@ -541,8 +642,28 @@ fn play(app: &AppHandle, shared: &Shared, cfg: &Config, specs: &system::Specs, g
     }
 }
 
+/// What the end of a Foxhound run means. Zero is the player leaving the game. Another code is a
+/// start that failed, which `steps` may replay on the previous engine — but a run the player
+/// ended with Stop is neither a failure nor something to start again.
+fn exit_outcome(stopped: bool, status: Result<std::process::ExitStatus, std::io::Error>) -> Result<(), String> {
+    if stopped {
+        return Ok(());
+    }
+    match status {
+        Ok(s) if s.success() => Ok(()),
+        Ok(s) => Err(match s.code() {
+            Some(code) => format!("the game ended with code {code}"),
+            None => format!("the game ended ({s})"),
+        }),
+        Err(e) => Err(format!("could not read how the game ended: {e}")),
+    }
+}
+
 /// Foxhound's own run command: `victory run <exe> --console <profile> --execute`. There is no
 /// first-start restart with this engine: its preload is the `shaders`/`warm` pair above.
+///
+/// A non-zero end is returned as an error, so `steps` can start the previous engine instead of
+/// leaving the player with a closed game and no word of why.
 fn play_foxhound(
     app: &AppHandle,
     shared: &Shared,
@@ -575,18 +696,14 @@ fn play_foxhound(
         match slot.as_mut().map(|c| c.try_wait()) {
             Some(Ok(Some(status))) => {
                 *slot = None;
-                if !status.success() {
-                    if let Some(code) = status.code() {
-                        emit_status(app, "error", format!("The game ended with code {code}. The log is in the install folder, under logs."));
-                    }
-                }
-                return Ok(());
+                return exit_outcome(shared.stopped(), Ok(status));
             }
-            Some(Err(_)) => {
+            Some(Err(e)) => {
                 *slot = None;
-                return Ok(());
+                return exit_outcome(shared.stopped(), Err(e));
             }
             Some(Ok(None)) => continue,
+            // Stop took the child out of the slot: the player ended the game.
             None => return Ok(()),
         }
     }
@@ -613,6 +730,8 @@ fn title_profile_loaded(cfg: &Config, _specs: &system::Specs) -> bool {
 }
 
 fn prepare_and_play(app: &AppHandle, shared: &Shared, backend: Backend) -> Result<(), String> {
+    // A launch of its own: a Stop pressed for an earlier run says nothing about this one.
+    shared.stopped.store(false, Ordering::SeqCst);
     let mut cfg = Config::load();
     let game_dir = cfg.game_dir.clone().ok_or("Add your build first.")?;
     if !game_dir.join(GAME_EXE).is_file() {
@@ -672,46 +791,76 @@ fn prepare_and_play(app: &AppHandle, shared: &Shared, backend: Backend) -> Resul
         Backend::Foxhound => title_profile_loaded(&cfg, &specs),
         Backend::Victory => false,
     };
-    let (mut notes, key, version) = match backend {
+    let (mut notes, shader_key, warm_key, version) = match backend {
         Backend::Foxhound => {
             let (_, notes) = foxhound_environment(&cfg, &specs, has_f4_overlay(&cfg), title_profile);
             let translator = foxhound::translator().unwrap_or_default();
             let key = format!("foxhound:{translator}");
-            (notes, key, foxhound::version().unwrap_or_default())
+            let warm = format!("foxhound-warm:{translator}");
+            (notes, key, Some(warm), foxhound::version().unwrap_or_default())
         }
         Backend::Victory => {
             let translator = engine::translator().unwrap_or_default();
-            (Vec::new(), translator.clone(), engine::version().unwrap_or_default())
+            (Vec::new(), translator.clone(), None, engine::version().unwrap_or_default())
         }
     };
     notes.sort();
     notes.dedup();
 
-    let done = cfg.preloaded.as_deref().is_some_and(|p| p == key || p == version);
-    if !done {
+    // The translation's mark, and only it: the pipelines a run writes down have their own.
+    let shaders_done = cfg.preloaded.as_deref().is_some_and(|p| p == shader_key || p == version);
+    let plan = match warm_key.as_deref() {
+        Some(warm) => preload_plan(shaders_done, cfg.pipelines_warmed.as_deref(), warm),
+        None => PreloadPlan { shaders: !shaders_done, warm: false },
+    };
+    if plan.any() {
         emit_status(
             app,
             "preparing",
             match backend {
-                Backend::Foxhound => "Preparing Foxhound's shaders. The first time takes a while.",
+                Backend::Foxhound if plan.shaders => "Preparing Foxhound's shaders. The first time takes a while.",
+                Backend::Foxhound => "Making the pipelines earlier runs wrote down.",
                 Backend::Victory => "Preloading shaders. The first time takes a while.",
             },
         );
         match backend {
-            Backend::Foxhound => preload_foxhound(app, shared, &cfg, &specs, &game_dir, &notes, title_profile)?,
-            Backend::Victory => preload(app, shared, &cfg, &specs, &game_dir)?,
+            Backend::Foxhound => {
+                let done = preload_foxhound(app, shared, &cfg, &specs, &game_dir, &notes, title_profile, plan)?;
+                cfg = Config::load();
+                if done.shaders {
+                    cfg.preloaded = Some(shader_key.clone());
+                }
+                if done.warm {
+                    cfg.pipelines_warmed = warm_key.clone();
+                }
+                if done.shaders || done.warm {
+                    cfg.save()?;
+                }
+            }
+            Backend::Victory => {
+                preload(app, shared, &cfg, &specs, &game_dir)?;
+                cfg = Config::load();
+                cfg.preloaded = Some(shader_key.clone());
+                cfg.save()?;
+            }
         }
-        cfg = Config::load();
-        cfg.preloaded = Some(key);
-        cfg.save()?;
-    } else if cfg.preloaded.as_deref() != Some(key.as_str()) && backend == Backend::Victory {
-        cfg.preloaded = Some(key);
+    } else if cfg.preloaded.as_deref() != Some(shader_key.as_str()) {
+        // An older Leila wrote the engine's version there; the mark is the translator's now.
+        cfg.preloaded = Some(shader_key);
         cfg.save()?;
     }
 
     emit_progress(app, "game", "Starting the game", String::new(), 0, 0);
     match backend {
-        Backend::Foxhound => play_foxhound(app, shared, &cfg, &specs, &game_dir, &notes, title_profile)?,
+        Backend::Foxhound => {
+            // The run keeps writing the pipelines it makes into the book, so the next launch has
+            // something new to warm: the mark says nothing about what this run will add.
+            if cfg.pipelines_warmed.is_some() {
+                cfg.pipelines_warmed = None;
+                cfg.save()?;
+            }
+            play_foxhound(app, shared, &cfg, &specs, &game_dir, &notes, title_profile)?
+        }
         Backend::Victory => play(app, shared, &cfg, &specs, &game_dir)?,
     }
     let _ = game_settings::apply(&cfg.data_dir(), &cfg.options);
@@ -734,6 +883,12 @@ pub fn run(app: AppHandle, shared: Arc<Shared>) {
     }
 }
 
+/// Whether a failed start may be replayed on the previous engine. The engine the user asked for
+/// is not second-guessed, and a run the player stopped is never started again.
+fn may_fall_back(backend: Backend, requested: &str, victory_bundled: bool, stopped: bool) -> bool {
+    backend == Backend::Foxhound && !requested.eq_ignore_ascii_case("victory") && victory_bundled && !stopped
+}
+
 fn steps(app: &AppHandle, shared: &Shared) -> Result<(), String> {
     let cfg = Config::load();
     let requested = cfg.options.engine.clone();
@@ -750,11 +905,11 @@ fn steps(app: &AppHandle, shared: &Shared) -> Result<(), String> {
             cfg.save()?;
             Ok(())
         }
-        Err(e) if backend == Backend::Foxhound && !requested.eq_ignore_ascii_case("victory") && engine::bundled() => {
-            // Foxhound could not start. The previous engine is still installed untouched beside it:
-            // say what happened, then play with it rather than leaving the player with nothing.
+        Err(e) if may_fall_back(backend, &requested, engine::bundled(), shared.stopped()) => {
+            // Foxhound failed. The previous engine is still installed untouched beside it: say
+            // what happened, then play with it rather than leaving the player with nothing.
             stop(shared);
-            emit_status(app, "preparing", format!("Foxhound could not start ({e}). The previous engine is used."));
+            emit_status(app, "preparing", format!("Foxhound failed ({e}). The previous engine is used."));
             cfg = Config::load();
             cfg.engine_last = Some(Backend::Victory.name().into());
             cfg.engine_fallback = Some(e.clone());
@@ -771,6 +926,9 @@ fn steps(app: &AppHandle, shared: &Shared) -> Result<(), String> {
 }
 
 pub fn stop(shared: &Shared) {
+    // Read by `play_foxhound` when the run ends: the player ended it, so it is not a failure and
+    // the game is not started again on the other engine.
+    shared.stopped.store(true, Ordering::SeqCst);
     if let Some(child) = shared.child.lock().unwrap().take() {
         let _ = Command::new("taskkill")
             .args(["/T", "/F", "/PID", &child.id().to_string()])
@@ -872,5 +1030,84 @@ mod tests {
         assert_eq!(get("VICTORY_SAVE_CAPTURE").as_deref(), Some(r"C:\Leila\saves-json"));
         assert_eq!(get("VICTORY_HOME").as_deref(), Some(r"C:\Leila\home"));
         assert_eq!(get("VICTORY_FRAME_INTERVAL_US").as_deref(), Some("1000"));
+    }
+
+    fn status(code: u32) -> std::process::ExitStatus {
+        use std::os::windows::process::ExitStatusExt;
+        std::process::ExitStatus::from_raw(code)
+    }
+
+    #[test]
+    fn a_failed_start_is_an_error_but_a_stopped_game_is_not() {
+        // A game left normally is not a failure.
+        assert_eq!(exit_outcome(false, Ok(status(0))), Ok(()));
+        // Another code is: it reaches `steps`, which may start the previous engine.
+        let failed = exit_outcome(false, Ok(status(3))).unwrap_err();
+        assert!(failed.contains("code 3"), "{failed}");
+        // Stop: the run the player ended is neither a failure nor a reason to start again.
+        assert_eq!(exit_outcome(true, Ok(status(3))), Ok(()));
+        assert_eq!(exit_outcome(true, Ok(status(0))), Ok(()));
+    }
+
+    #[test]
+    fn a_failed_foxhound_start_falls_back_to_the_previous_engine() {
+        assert!(may_fall_back(Backend::Foxhound, "foxhound", true, false));
+        // The user asked for the previous engine: nothing to fall back to.
+        assert!(!may_fall_back(Backend::Foxhound, "victory", true, false));
+        // No previous engine in this build: there is nothing to play with.
+        assert!(!may_fall_back(Backend::Foxhound, "foxhound", false, false));
+        // Victory itself failing is not a Foxhound start failure.
+        assert!(!may_fall_back(Backend::Victory, "foxhound", true, false));
+    }
+
+    #[test]
+    fn a_run_the_player_stopped_never_falls_back() {
+        assert!(!may_fall_back(Backend::Foxhound, "foxhound", true, true));
+        // The same failure, had the player not stopped it, would have fallen back.
+        assert!(may_fall_back(Backend::Foxhound, "foxhound", true, false));
+    }
+
+    #[test]
+    fn a_translated_cache_does_not_mean_the_pipelines_are_warm() {
+        let warm = "foxhound-warm:t1";
+        // Translated before, and the pipelines a run wrote down were never warmed: the warm runs.
+        assert_eq!(preload_plan(true, None, warm), PreloadPlan { shaders: false, warm: true });
+        assert!(preload_plan(true, None, warm).any());
+        // Both marks settled: nothing to do.
+        assert_eq!(preload_plan(true, Some(warm), warm), PreloadPlan { shaders: false, warm: false });
+        assert!(!preload_plan(true, Some(warm), warm).any());
+        // A new translator: the translation runs again, the warm was already settled for it.
+        assert_eq!(preload_plan(false, Some(warm), warm), PreloadPlan { shaders: true, warm: false });
+        // The warm of another translator says nothing about this one's book.
+        assert!(preload_plan(true, Some("foxhound-warm:t0"), warm).warm);
+    }
+
+    #[test]
+    fn an_empty_pipeline_book_is_not_warmed_for_good() {
+        // Warm ended well but no run has written any pipeline down: try again next launch.
+        assert!(!warm_is_done(true, 0));
+        assert!(warm_is_done(true, 1));
+        assert!(warm_is_done(true, 84_000));
+        // A warm that failed settles nothing, whatever the book holds.
+        assert!(!warm_is_done(false, 84_000));
+    }
+
+    #[test]
+    fn a_preload_that_fails_says_why_in_the_log() {
+        let path = std::env::temp_dir().join(format!("leila-preload-log-{}.log", std::process::id()));
+        let mut log = std::fs::File::create(&path).unwrap();
+        let shared = Shared::default();
+        let mut cmd = Command::new("cmd");
+        cmd.args(["/C", "echo translating & echo shader 12 did not translate 1>&2 & exit /b 3"]);
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        let mut seen = Vec::new();
+        let ended = run_logged(&shared, cmd, &mut log, |line| seen.push(line.to_string()));
+        let written = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert!(ended.is_err(), "exit code 3 is a failure");
+        assert_eq!(seen, vec!["translating".to_string()]);
+        assert!(written.contains("translating"), "{written}");
+        // Standard error is no longer thrown away: it is in the log, marked as such.
+        assert!(written.contains("stderr: shader 12 did not translate"), "{written}");
     }
 }

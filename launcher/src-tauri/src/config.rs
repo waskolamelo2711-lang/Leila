@@ -149,6 +149,11 @@ pub struct Config {
     pub install_dir: PathBuf,
     pub options: Options,
     pub preloaded: Option<String>,
+    /// What Foxhound's pipeline warm-up last settled: `foxhound-warm:<translator>` once `victory
+    /// warm` made the pipelines the book held. Kept apart from `preloaded`, which marks the shader
+    /// translation: a run keeps writing pipelines down, so a translated cache says nothing about
+    /// them. Cleared as a run starts, since that run adds to the book.
+    pub pipelines_warmed: Option<String>,
     /// The engine that started the game last time (`foxhound` or `victory`), for the launcher to
     /// show. Written by the launch itself, not a setting.
     pub engine_last: Option<String>,
@@ -163,6 +168,7 @@ impl Default for Config {
             install_dir: default_install_dir(),
             options: Options::default(),
             preloaded: None,
+            pipelines_warmed: None,
             engine_last: None,
             engine_fallback: None,
         }
@@ -225,6 +231,28 @@ mod tests {
         assert_eq!(cfg.options.engine, "foxhound");
         assert_eq!(cfg.engine_last, None);
         assert_eq!(cfg.engine_fallback, None);
+    }
+
+    #[test]
+    fn an_old_config_has_no_pipeline_warm_mark() {
+        let old = r#"{"gameDir":null,"installDir":"C:\\Leila","options":{},"preloaded":"translated"}"#;
+        let cfg: Config = serde_json::from_str(old).unwrap();
+        assert_eq!(cfg.preloaded.as_deref(), Some("translated"));
+        assert_eq!(cfg.pipelines_warmed, None);
+    }
+
+    #[test]
+    fn the_shader_mark_and_the_pipeline_mark_are_kept_apart() {
+        let mut cfg = Config::default();
+        cfg.preloaded = Some("foxhound:translator".into());
+        let back: Config = serde_json::from_str(&serde_json::to_string(&cfg).unwrap()).unwrap();
+        assert_eq!(back.preloaded.as_deref(), Some("foxhound:translator"));
+        assert_eq!(back.pipelines_warmed, None);
+        let mut cfg = back;
+        cfg.pipelines_warmed = Some("foxhound-warm:translator".into());
+        let back: Config = serde_json::from_str(&serde_json::to_string(&cfg).unwrap()).unwrap();
+        assert_eq!(back.preloaded.as_deref(), Some("foxhound:translator"));
+        assert_eq!(back.pipelines_warmed.as_deref(), Some("foxhound-warm:translator"));
     }
 
     #[test]

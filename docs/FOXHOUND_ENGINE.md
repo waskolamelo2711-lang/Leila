@@ -49,12 +49,39 @@ the folder. A failed write leaves the previous copy working. `engine_rollback` (
 restores the newest kept copy. Leila updates itself as before; a new Leila build carries a new
 `foxhound.txt` and the engine is reinstalled on the next launch.
 
+## Preload: shaders and pipelines
+
+Two marks, kept apart in `config.json`:
+
+- `preloaded` (`foxhound:<translator>`) — the shader translation cache. `victory shaders` runs
+  only when this engine or its translator differs from what the install last translated;
+- `pipelinesWarmed` (`foxhound-warm:<translator>`) — the pipelines `victory warm` made out of the
+  book earlier runs wrote down. It is cleared as a run starts, because that run adds to the book:
+  the next launch warms what the previous one added.
+
+`victory warm` resumes by itself, so the two are safe to run at every launch: what it made is
+recorded in `<cache>/pipelines/warm-done.txt` under a fingerprint of the translator, the driver
+and the program; a later warm makes nothing again that is listed there, and `warm-bad.txt` names
+the pipelines the compiler refused, which it skips as well. A warm that ends with an empty book
+(the first run has not written any pipeline down yet) settles nothing, so the next launch tries
+again. A failed warm does not stop the launch — a run makes what it needs itself — but the reason
+is written to the preload log and the mark stays clear.
+
 ## Fallback
 
 `launch::select_backend` picks Foxhound unless the user chose `victory` or the build has no
 Foxhound. If Foxhound fails while installing, preloading or starting, `launch::steps` stops it,
 records the reason in `config.engineFallback`, and runs the same launch on the previous engine.
 The game is not restarted automatically after it has begun playing.
+
+A run that ends with a non-zero code is returned as a failure (`launch::exit_outcome`), so a start
+that closes the game within seconds — a missing Direct3D 12 runtime, a refused shader, an
+unsupported card — reaches this fallback instead of leaving the player with nothing. The log of
+the failed run stays in `<install>/logs`.
+
+Stop is not a failure. The button marks the launch as stopped (`Shared::stopped`), so a process
+killed that way is never taken for a failed start, and the game is not started again — on Foxhound
+or on the previous engine — even when the killed process reports a non-zero code.
 
 ## Still needed
 

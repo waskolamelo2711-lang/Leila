@@ -98,6 +98,7 @@ fn set_install_dir(path: String, shared: State<Arc<Shared>>) -> Result<View, Str
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     cfg.install_dir = if dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("leila")) { dir } else { dir.join("Leila") };
     cfg.preloaded = None;
+    cfg.pipelines_warmed = None;
     cfg.save()?;
     Ok(view(&shared))
 }
@@ -161,6 +162,7 @@ fn stop(shared: State<Arc<Shared>>) {
 fn preload_again(shared: State<Arc<Shared>>) -> Result<View, String> {
     let mut cfg = Config::load();
     cfg.preloaded = None;
+    cfg.pipelines_warmed = None;
     cfg.save()?;
     Ok(view(&shared))
 }
@@ -179,6 +181,7 @@ fn engine_rollback(shared: State<Arc<Shared>>) -> Result<View, String> {
         return Err("No previous Foxhound engine to restore.".into());
     }
     cfg.preloaded = None;
+    cfg.pipelines_warmed = None;
     cfg.engine_last = None;
     cfg.engine_fallback = None;
     cfg.save()?;
