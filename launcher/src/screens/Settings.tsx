@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "motion/react";
-import { Cpu, FolderOpen, Gauge, Info, MemoryStick, Monitor, Mountain, RefreshCw, Sparkles, SunMedium, Wand2, Wrench } from "lucide-react";
+import { ClipboardCopy, Cpu, FolderOpen, Gauge, Info, MemoryStick, Monitor, Mountain, RefreshCw, Sparkles, SunMedium, Wand2, Wrench } from "lucide-react";
 import { useState } from "react";
 import logo from "../assets/logo.png";
 import { Graphics, Options, Report, View } from "../lib/api";
@@ -93,6 +93,51 @@ export function Settings({
   onCredits: () => void;
 }) {
   const [tab, setTab] = useState("pc");
+  const [copiedReport, setCopiedReport] = useState(false);
+
+  const copyPerformanceReport = async () => {
+    if (!report) return;
+    const measured = report.estimate.measured;
+    const frameGeneration = o.frameGen === "dlss" ? `DLSS ${o.frameGenX}x` : o.frameGen.toUpperCase();
+    const lines = [
+      "=== LEILA PERFORMANCE REPORT ===",
+      `Date: ${new Date().toLocaleString()}`,
+      `Leila version: ${view.appVersion}`,
+      `Engine version: ${view.engineVersion ?? "Unknown"}`,
+      "",
+      "[HARDWARE]",
+      `CPU: ${report.specs.cpu}`,
+      `CPU threads: ${report.specs.threads}`,
+      `GPU: ${report.specs.gpu?.name ?? "Unknown"}`,
+      `VRAM: ${report.specs.gpu ? `${(report.specs.gpu.vramMb / 1024).toFixed(1)} GB` : "Unknown"}`,
+      `RAM: ${(report.specs.ramMb / 1024).toFixed(1)} GB`,
+      `OS: ${report.specs.os} (build ${report.specs.osBuild})`,
+      "",
+      "[CURRENT LEILA SETTINGS]",
+      `Preset: ${o.preset}`,
+      `Console profile: ${o.console}`,
+      `Resolution mode: ${o.resolution}`,
+      `DLSS: ${o.dlss}`,
+      `Frame generation: ${frameGeneration}`,
+      `FPS cap: ${o.fpsCap || "Unlocked"}`,
+      `Ray tracing: ${o.rayTracing ? "On" : "Off"}`,
+      "",
+      "[PERFORMANCE]",
+      `Estimated FPS: ${report.estimate.fps}`,
+      `Last measured FPS: ${measured ? `${measured.low.toFixed(0)}-${measured.high.toFixed(0)} (median ${measured.median.toFixed(0)})` : "No Leila measurement available"}`,
+      `Measurement samples: ${measured?.samples ?? "N/A"}`,
+      "Live CPU/GPU utilization, RAM usage and VRAM usage: Not collected by this Leila version.",
+      "",
+      "[USER OBSERVATIONS]",
+      "Add current in-game FPS and monitoring readings here if needed.",
+    ];
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      setCopiedReport(true);
+    } catch {
+      setCopiedReport(false);
+    }
+  };
   const o = view.config.options;
   const g = o.graphics;
   const gpu = report?.specs.gpu;
@@ -163,6 +208,9 @@ export function Settings({
                         </div>
                         <button className="primary-button" onClick={onRecommended}>
                           <Sparkles size={15} /> Use suggested settings
+                        </button>
+                        <button className="settings-link" onClick={() => void copyPerformanceReport()}>
+                          <ClipboardCopy size={15} /> {copiedReport ? "Report copied" : "Copy performance report"}
                         </button>
                         <span className="perf-suggest">
                           {e.preset} graphics, {e.console === "series-x" ? "Series X" : "Series S"} profile, {e.dlss === "off" ? "game upscaling" : `DLSS ${e.dlss}`}
