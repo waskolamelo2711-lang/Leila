@@ -1,7 +1,6 @@
 //! Leila's mod menu (`VICTORY_LEILA_MENU=1`; with it off nothing of it runs: no key thread, nothing
 //! drawn). F4 opens and closes it while the game's window has the focus; Up and Down pick a line, Enter
-//! does it, Backspace goes back a page (closes it on the first). While it is open the game sees no
-//! keyboard (`MENU_OPEN`).
+//! does it, Backspace goes back a page (closes it on the first). The HLE input bridge can query `menu_open()` to suppress game keyboard input; that bridge is a separate follow-up.
 //!
 //! Its look is its own: a box in the top-left corner, a rose header with the name, a dark body, the line
 //! picked on a lighter band with a rose bar beside it, toggles with ON / OFF, and a line at the bottom
