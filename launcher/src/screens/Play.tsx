@@ -37,8 +37,9 @@ export function Play({
   const pct = progress && progress.total > 0 ? Math.min(100, (progress.current / progress.total) * 100) : null;
   const preset = o.preset === "custom" ? "Custom" : o.preset.charAt(0).toUpperCase() + o.preset.slice(1);
 
-  const hint = !view.engineBundled
-    ? "This copy of Leila was built without the engine."
+  const noEngine = !view.engineBundled && !view.foxhoundBundled;
+  const hint = noEngine
+    ? "This copy of Leila was built without an engine."
     : running
       ? status.message
       : preparing
@@ -83,7 +84,7 @@ export function Play({
             mode={running ? "running" : preparing ? "busy" : hasBuild ? "launch" : "add"}
             percent={pct}
             label={label.toUpperCase()}
-            disabled={!view.engineBundled || running || preparing}
+            disabled={noEngine || running || preparing}
             onClick={hasBuild ? onLaunch : onLibrary}
           />
         </div>

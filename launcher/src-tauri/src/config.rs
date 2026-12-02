@@ -112,6 +112,9 @@ pub struct Options {
     pub mouse_keyboard: bool,
     /// The US English keyboard layout while the game has the focus, where Windows has it.
     pub english_keyboard: bool,
+    /// Which engine starts the game: `foxhound` (the default) or `victory` (the previous engine,
+    /// kept installed so a failed Foxhound start can fall back to it).
+    pub engine: String,
     pub graphics: Graphics,
 }
 
@@ -133,6 +136,7 @@ impl Default for Options {
             fullscreen: true,
             mouse_keyboard: true,
             english_keyboard: true,
+            engine: "foxhound".into(),
             graphics: Graphics::default(),
         }
     }
@@ -145,11 +149,23 @@ pub struct Config {
     pub install_dir: PathBuf,
     pub options: Options,
     pub preloaded: Option<String>,
+    /// The engine that started the game last time (`foxhound` or `victory`), for the launcher to
+    /// show. Written by the launch itself, not a setting.
+    pub engine_last: Option<String>,
+    /// Why the previous launch used the older engine instead of Foxhound, if it did.
+    pub engine_fallback: Option<String>,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { game_dir: None, install_dir: default_install_dir(), options: Options::default(), preloaded: None }
+        Config {
+            game_dir: None,
+            install_dir: default_install_dir(),
+            options: Options::default(),
+            preloaded: None,
+            engine_last: None,
+            engine_fallback: None,
+        }
     }
 }
 
@@ -197,3 +213,35 @@ impl Config {
 }
 
 pub const GAME_EXE: &str = "game_scarlett_master.exe";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_old_config_without_an_engine_gets_foxhound() {
+        let old = r#"{"gameDir":null,"installDir":"C:\\Leila","options":{},"preloaded":null}"#;
+        let cfg: Config = serde_json::from_str(old).unwrap();
+        assert_eq!(cfg.options.engine, "foxhound");
+        assert_eq!(cfg.engine_last, None);
+        assert_eq!(cfg.engine_fallback, None);
+    }
+
+    #[test]
+    fn a_chosen_engine_survives_a_save() {
+        let mut cfg = Config::default();
+        cfg.options.engine = "victory".into();
+        let text = serde_json::to_string(&cfg).unwrap();
+        let back: Config = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.options.engine, "victory");
+    }
+
+    #[test]
+    fn the_install_paths_are_unchanged() {
+        let cfg = Config::default();
+        assert_eq!(cfg.data_dir(), cfg.install_dir.join("data"));
+        assert_eq!(cfg.cache_dir(), cfg.install_dir.join("cache"));
+        assert_eq!(cfg.logs_dir(), cfg.install_dir.join("logs"));
+        assert_eq!(cfg.nvidia_dir(), cfg.install_dir.join("nvidia"));
+    }
+}

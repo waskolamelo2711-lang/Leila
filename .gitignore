@@ -3,6 +3,9 @@ dist/
 launcher/src-tauri/target/
 launcher/src-tauri/gen/
 launcher/src-tauri/resources/engine/
+launcher/src-tauri/resources/foxhound/
+launcher/src-tauri/resources/foxhound-staging/
 engine/work/
+engine/foxhound-work/
 *.log
 launcher/src/assets/local/

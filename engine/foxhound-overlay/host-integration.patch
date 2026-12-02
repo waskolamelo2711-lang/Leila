@@ -1,0 +1,25 @@
+diff --git a/crates/victory-gpu/src/host.rs b/crates/victory-gpu/src/host.rs
+--- a/crates/victory-gpu/src/host.rs
++++ b/crates/victory-gpu/src/host.rs
+@@ -5308,4 +5308,5 @@
+ mod fps;
+ mod mark;
+ mod panel;
++mod leila;
+ mod place;
+@@ -11828,2 +11828,3 @@
+     panel: panel::Panel,
++    leila: leila::Leila,
+ }
+@@ -13078,2 +13078,3 @@
+             p.panel.draw(self, copy, &back, (width, height), format);
++            p.leila.draw(self, copy, &back, (width, height), format);
+             p.fps.frame(crate::streamline::generated_frames());
+@@ -13171,2 +13171,3 @@
+             p.panel.frame(p.meter.line_due());
++            p.leila.frame();
+             p.meter.frame(p.hwnd);
+@@ -13274,2 +13274,3 @@
+                 panel: panel::Panel::new(),
++                leila: leila::Leila::new(),
+             })

@@ -81,6 +81,7 @@ export function Settings({
   onRecommended,
   onPreloadAgain,
   onOpen,
+  onRollback,
   onCredits,
 }: {
   view: View;
@@ -90,6 +91,7 @@ export function Settings({
   onRecommended: () => void;
   onPreloadAgain: () => void;
   onOpen: (which: string) => void;
+  onRollback: () => void;
   onCredits: () => void;
 }) {
   const [tab, setTab] = useState("pc");
@@ -371,6 +373,37 @@ export function Settings({
 
               {tab === "engine" && (
                 <>
+                  <Card title="Engine" description="Foxhound starts the game. The previous engine stays installed and is used automatically if Foxhound cannot start.">
+                    <Row title="Engine used to launch">
+                      <Choice
+                        value={o.engine}
+                        onChange={(v) => set({ engine: v })}
+                        options={[
+                          { value: "foxhound", label: "Foxhound", disabled: !view.foxhoundBundled },
+                          { value: "victory", label: "Previous", disabled: !view.engineBundled },
+                        ]}
+                      />
+                    </Row>
+                    <Row title="Started last time">
+                      <strong>{view.engineLast ?? "Not launched yet"}</strong>
+                    </Row>
+                    {view.engineFallback && <p className="inline-notice error">{view.engineFallback}</p>}
+                    {!view.foxhoundBundled && <p className="inline-notice">This Leila build has no Foxhound engine; the previous engine is used.</p>}
+                    <Row title="Foxhound build">
+                      <strong>{view.foxhoundVersion ?? "Not in this build"}</strong>
+                    </Row>
+                    <Row title="Foxhound source">
+                      <strong>{view.foxhoundCommit ?? "none"}</strong>
+                    </Row>
+                    <button className="settings-link" onClick={() => onOpen("foxhound")}>
+                      Open Foxhound folder <FolderOpen size={15} />
+                    </button>
+                    {view.engineBackups > 0 && (
+                      <button className="settings-link" onClick={onRollback}>
+                        Restore the previous Foxhound build <RefreshCw size={15} />
+                      </button>
+                    )}
+                  </Card>
                   <Card title="Stability">
                     <Toggle title="Don't close on slow loads" hint="Recommended on slower PCs." checked={o.watchdogOff} onChange={(v) => set({ watchdogOff: v })} />
                   </Card>
@@ -389,7 +422,13 @@ export function Settings({
                     </button>
                   </Card>
                   <Card title="Version">
-                    <Row title="Engine">
+                    <Row title="Engine used">
+                      <strong>{view.engineActive === "foxhound" ? "Foxhound" : "Victory (previous)"}</strong>
+                    </Row>
+                    <Row title="Foxhound">
+                      <strong>{view.foxhoundVersion ?? "not in this build"}</strong>
+                    </Row>
+                    <Row title="Previous engine">
                       <strong>{view.engineVersion ?? "none"}</strong>
                     </Row>
                   </Card>

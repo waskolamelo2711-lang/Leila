@@ -40,6 +40,7 @@ export type Options = {
   fullscreen: boolean;
   mouseKeyboard: boolean;
   englishKeyboard: boolean;
+  engine: string;
   graphics: Graphics;
 };
 
@@ -48,6 +49,8 @@ export type Config = {
   installDir: string;
   options: Options;
   preloaded: string | null;
+  engineLast: string | null;
+  engineFallback: string | null;
 };
 
 export type View = {
@@ -55,6 +58,15 @@ export type View = {
   engineBundled: boolean;
   engineReady: boolean;
   engineVersion: string | null;
+  foxhoundBundled: boolean;
+  foxhoundReady: boolean;
+  foxhoundVersion: string | null;
+  foxhoundCommit: string | null;
+  foxhoundCapabilities: string[];
+  engineBackups: number;
+  engineActive: string;
+  engineLast: string | null;
+  engineFallback: string | null;
   dlssReady: boolean;
   busy: boolean;
   settingsFound: boolean;
@@ -100,6 +112,7 @@ export const api = {
   launch: () => invoke<void>("launch"),
   stop: () => invoke<void>("stop"),
   preloadAgain: () => invoke<View>("preload_again"),
+  engineRollback: () => invoke<View>("engine_rollback"),
   openFolder: (which: string) => invoke<void>("open_folder", { which }),
   checkUpdate: () => invoke<Update | null>("check_update"),
   installUpdate: () => invoke<void>("install_update"),

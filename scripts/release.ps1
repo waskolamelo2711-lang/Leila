@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory)][string]$Version,
     [Parameter(Mandatory)][string]$Notes,
-    [switch]$SkipEngine
+    [switch]$SkipEngine,
+    [switch]$SkipFoxhound
 )
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..')
@@ -21,7 +22,11 @@ Set-Version (Join-Path $tauri 'Cargo.toml') '(?m)^version = "[^"]+"' "version = 
 Set-Version (Join-Path $tauri 'tauri.conf.json') '"version": "[^"]+"' "`"version`": `"$Version`""
 Set-Version (Join-Path $launcher 'package.json') '"version": "[^"]+"' "`"version`": `"$Version`""
 
-if (-not $SkipEngine) { & (Join-Path $root 'engine\build.ps1') }
+if (-not $SkipEngine) {
+    # The previous engine stays built and bundled: it is Leila's fallback when Foxhound cannot start.
+    & (Join-Path $root 'engine\build.ps1')
+    if (-not $SkipFoxhound) { & (Join-Path $root 'engine\build-foxhound.ps1') }
+}
 $engine = Join-Path $tauri 'resources\engine'
 foreach ($f in 'victory.exe', 'engine.txt') {
     if (-not (Test-Path (Join-Path $engine $f))) { throw "The engine is not built: $f is missing from $engine" }
@@ -30,6 +35,19 @@ $lines = @((Get-Content (Join-Path $engine 'engine.txt') -Raw) -split "`n" | Whe
 if ($lines.Count -lt 3) { throw 'engine.txt needs three lines: base, engine hash, translator key' }
 if ((Get-FileHash (Join-Path $engine 'victory.exe') -Algorithm SHA256).Hash.ToLower() -ne $lines[1].Trim()) {
     throw 'engine.txt does not match the victory.exe beside it'
+}
+
+# Foxhound: the engine Leila launches by default. Its manifest is checked the same way.
+$foxhound = Join-Path $tauri 'resources\foxhound'
+foreach ($f in 'victory.exe', 'foxhound.txt') {
+    if (-not (Test-Path (Join-Path $foxhound $f))) { throw "Foxhound is not built: $f is missing from $foxhound" }
+}
+$foxLines = @((Get-Content (Join-Path $foxhound 'foxhound.txt') -Raw) -split "`n" | Where-Object { $_.Trim() })
+if ($foxLines.Count -lt 3) { throw 'foxhound.txt needs three lines: commit, engine hash, translator key' }
+$pinned = (Get-Content (Join-Path $root 'engine\FOXHOUND') -Raw).Trim()
+if ($foxLines[0].Trim() -ne $pinned) { throw "foxhound.txt was built from $($foxLines[0]), not the pinned $pinned" }
+if ((Get-FileHash (Join-Path $foxhound 'victory.exe') -Algorithm SHA256).Hash.ToLower() -ne $foxLines[1].Trim()) {
+    throw 'foxhound.txt does not match the victory.exe beside it'
 }
 
 # Cover and hero art in launcher\src\assets\local is not ours to publish: a release is built without it

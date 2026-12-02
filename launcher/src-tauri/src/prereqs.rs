@@ -1,6 +1,6 @@
 use crate::config::{Config, GAME_EXE};
-use crate::launch::{emit_progress, streamline_dir};
-use crate::{download, engine, system};
+use crate::launch::{self, emit_progress, streamline_dir, Backend};
+use crate::{download, engine, foxhound, system};
 use serde::Serialize;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
@@ -156,15 +156,25 @@ pub fn checks() -> Vec<Check> {
         ));
     }
 
-    let engine_ok = engine::ready(&cfg.install_dir);
-    out.push(check(
-        "engine",
-        "Leila engine",
-        engine_ok,
-        true,
-        if engine_ok { "Unpacked" } else if engine::bundled() { "Unpacked on the next launch" } else { "Missing from this build" },
-        Some("engine"),
-    ));
+    let (backend, why) = launch::select_backend(&cfg);
+    let engine_ok = match backend {
+        Backend::Foxhound => foxhound::ready(&cfg.install_dir),
+        Backend::Victory => engine::ready(&cfg.install_dir),
+    };
+    let engine_name = match backend {
+        Backend::Foxhound => "Foxhound engine",
+        Backend::Victory => "Leila engine (previous)",
+    };
+    let detail = if engine_ok {
+        "Installed".to_string()
+    } else if backend == Backend::Foxhound && foxhound::bundled() {
+        "Installed on the next launch".to_string()
+    } else if backend == Backend::Victory && engine::bundled() {
+        "Unpacked on the next launch".to_string()
+    } else {
+        why.unwrap_or_else(|| "Missing from this build".into())
+    };
+    out.push(check("engine", engine_name, engine_ok, true, detail, Some("engine")));
     out
 }
 
@@ -193,8 +203,22 @@ pub fn fix(app: &AppHandle, id: &str) -> Result<(), String> {
             download::streamline(&streamline_dir(&cfg), &mut report)
         }
         "engine" => {
-            emit_progress(app, "fix", "Unpacking the engine", String::new(), 0, 0);
-            engine::unpack(&cfg.install_dir).map(|_| ())
+            let (backend, _) = launch::select_backend(&cfg);
+            emit_progress(
+                app,
+                "fix",
+                match backend {
+                    Backend::Foxhound => "Installing Foxhound",
+                    Backend::Victory => "Unpacking the engine",
+                },
+                String::new(),
+                0,
+                0,
+            );
+            match backend {
+                Backend::Foxhound => foxhound::unpack(&cfg.install_dir).map(|_| ()),
+                Backend::Victory => engine::unpack(&cfg.install_dir).map(|_| ()),
+            }
         }
         "pagefile" => std::process::Command::new("SystemPropertiesPerformance.exe").spawn().map(|_| ()).map_err(|e| e.to_string()),
         "driver" => {

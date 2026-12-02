@@ -1,6 +1,7 @@
 mod config;
 mod download;
 mod engine;
+mod foxhound;
 mod game_settings;
 mod launch;
 mod prereqs;
@@ -21,6 +22,16 @@ struct View {
     engine_bundled: bool,
     engine_ready: bool,
     engine_version: Option<String>,
+    foxhound_bundled: bool,
+    foxhound_ready: bool,
+    foxhound_version: Option<String>,
+    foxhound_commit: Option<String>,
+    foxhound_capabilities: Vec<String>,
+    engine_backups: usize,
+    /// The engine the next launch will use, after the fallback rules: `foxhound` or `victory`.
+    engine_active: String,
+    engine_last: Option<String>,
+    engine_fallback: Option<String>,
     dlss_ready: bool,
     busy: bool,
     settings_found: bool,
@@ -29,10 +40,20 @@ struct View {
 
 fn view(shared: &Shared) -> View {
     let config = Config::load();
+    let (backend, _) = launch::select_backend(&config);
     View {
         engine_bundled: engine::bundled(),
         engine_ready: engine::ready(&config.install_dir),
         engine_version: engine::version().map(|v| v.chars().take(12).collect()),
+        foxhound_bundled: foxhound::bundled(),
+        foxhound_ready: foxhound::ready(&config.install_dir),
+        foxhound_version: foxhound::version().map(|v| v.chars().take(12).collect()),
+        foxhound_commit: foxhound::commit().map(|v| v.chars().take(12).collect()),
+        foxhound_capabilities: foxhound::capabilities(&config.install_dir),
+        engine_backups: foxhound::backups(&config.install_dir).len(),
+        engine_active: backend.name().into(),
+        engine_last: config.engine_last.clone(),
+        engine_fallback: config.engine_fallback.clone(),
         dlss_ready: download::streamline_ready(&launch::streamline_dir(&config)),
         busy: *shared.busy.lock().unwrap(),
         settings_found: !game_settings::files(&config.data_dir()).is_empty(),
@@ -144,6 +165,26 @@ fn preload_again(shared: State<Arc<Shared>>) -> Result<View, String> {
     Ok(view(&shared))
 }
 
+/// Puts back the Foxhound copy kept from before the last install. The previous engine
+/// (`<install>/engine`) was never touched, so this is only needed when a Foxhound update itself
+/// was the problem.
+#[tauri::command]
+fn engine_rollback(shared: State<Arc<Shared>>) -> Result<View, String> {
+    if *shared.busy.lock().unwrap() {
+        return Err("Wait for the game to close first.".into());
+    }
+    let mut cfg = Config::load();
+    let restored = foxhound::restore_previous(&cfg.install_dir)?;
+    if restored.is_none() {
+        return Err("No previous Foxhound engine to restore.".into());
+    }
+    cfg.preloaded = None;
+    cfg.engine_last = None;
+    cfg.engine_fallback = None;
+    cfg.save()?;
+    Ok(view(&shared))
+}
+
 #[tauri::command]
 async fn check_update() -> Option<update::Update> {
     tauri::async_runtime::spawn_blocking(update::check).await.ok().flatten()
@@ -179,6 +220,9 @@ fn open_folder(which: String) -> Result<(), String> {
     let path = match which.as_str() {
         "logs" => cfg.logs_dir(),
         "build" => cfg.game_dir.clone().ok_or("No build added yet")?,
+        "engine" => engine::dir(&cfg.install_dir),
+        "foxhound" => foxhound::dir(&cfg.install_dir),
+        "backups" => foxhound::backups_dir(&cfg.install_dir),
         _ => cfg.install_dir.clone(),
     };
     std::fs::create_dir_all(&path).ok();
@@ -210,6 +254,7 @@ pub fn run() {
             launch,
             stop,
             preload_again,
+            engine_rollback,
             open_folder,
             check_update,
             install_update

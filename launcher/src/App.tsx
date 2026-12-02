@@ -159,6 +159,13 @@ export default function App() {
                       onRecommended={() => void applyRecommended()}
                       onPreloadAgain={() => void api.preloadAgain().then(setView).then(() => setNotice("Shaders will be preloaded on the next launch"))}
                       onOpen={(w) => void api.openFolder(w).catch((e) => setNotice(String(e)))}
+                      onRollback={() =>
+                        void api
+                          .engineRollback()
+                          .then(setView)
+                          .then(() => setNotice("Previous Foxhound build restored"))
+                          .catch((e) => setNotice(String(e)))
+                      }
                       onCredits={() => setCredits(true)}
                     />
                   ))}
