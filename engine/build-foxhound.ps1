@@ -36,7 +36,9 @@ try {
     New-Item -ItemType Directory -Force $Out | Out-Null
     Copy-Item $binary (Join-Path $Out 'victory.exe') -Force
     Copy-Item (Join-Path $Work 'LICENSE') (Join-Path $Out 'LICENSE.txt') -Force
-    Copy-Item (Join-Path $Work 'THIRD_PARTY_NOTICES.md') (Join-Path $Out 'THIRD_PARTY_NOTICES.md') -Force
+    # Not every Foxhound revision carries this file; the launcher does not need it.
+    $Notices = Join-Path $Work 'THIRD_PARTY_NOTICES.md'
+    if (Test-Path $Notices) { Copy-Item $Notices (Join-Path $Out 'THIRD_PARTY_NOTICES.md') -Force }
 
     $hash = (Get-FileHash (Join-Path $Out 'victory.exe') -Algorithm SHA256).Hash.ToLower()
     $translator = & (Join-Path $PSScriptRoot 'translator-key.ps1') -Source $Work
