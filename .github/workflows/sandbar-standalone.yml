@@ -1,0 +1,156 @@
+name: SandBar standalone Windows package
+
+on:
+  push:
+    branches:
+      - agent/sandbar-standalone
+    paths:
+      - 'standalone/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sandbar-standalone-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build, test and scan SandBar
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - name: Checkout package scripts
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Checkout pinned SandBar source
+        uses: actions/checkout@v4
+        with:
+          repository: SandBar-developer/VIctory-SandBar
+          ref: 38c03030cf87d7e94149c45b46fadfb98f4ca3e4
+          path: .sandbar-source
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@1.98.1
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Restore Rust build cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: .sandbar-source -> target
+
+      - name: Run SandBar tests
+        working-directory: .sandbar-source
+        shell: pwsh
+        run: cargo test --locked -p victory
+
+      - name: Build optimized Windows executable
+        working-directory: .sandbar-source
+        shell: pwsh
+        run: cargo build --release --locked -p victory
+
+      - name: Add incremental post-session pipeline warm-up
+        shell: pwsh
+        run: |
+          $path = Join-Path $env:GITHUB_WORKSPACE '.sandbar-source\scripts\play-nvidia.ps1'
+          $content = Get-Content -LiteralPath $path -Raw
+          $nl = [Environment]::NewLine
+          $paramNeedle = '    [switch]$WarmUsed,'
+          if ([regex]::Matches($content, [regex]::Escape($paramNeedle)).Count -ne 1) {
+            throw 'Cannot safely patch the pinned launcher: WarmUsed parameter anchor changed.'
+          }
+          $content = $content.Replace($paramNeedle, $paramNeedle + $nl + '    [switch]$AutoWarmUsed,')
+          $tailNeedle = '    $p.WaitForExit()' + $nl + '    $global:LASTEXITCODE = $p.ExitCode'
+          if ([regex]::Matches($content, [regex]::Escape($tailNeedle)).Count -ne 1) {
+            throw 'Cannot safely patch the pinned launcher: game-exit anchor changed.'
+          }
+          $tailReplacement = @'
+              $p.WaitForExit()
+              $gameExitCode = $p.ExitCode
+              $global:LASTEXITCODE = $gameExitCode
+              if ($AutoWarmUsed -and $gameExitCode -eq 0 -and $settings.VICTORY_PIPELINE_BOOK -eq '1') {
+                  Write-Host ''
+                  Write-Host 'Preparing only the pipelines used in this session for the next launch...'
+                  $warmJobs = if ($physicalRam -and $physicalRam -le 16GB) { '2' } else { '4' }
+                  $env:VICTORY_WARM_SHARED = '1'
+                  try {
+                      $warmArgs = @('warm', '--used', '--jobs', $warmJobs)
+                      & $victory @warmArgs 2>&1 | ForEach-Object {
+                          $line = "$_"
+                          $writer.WriteLine("# warm-used: $line")
+                          $line
+                      }
+                      $warmExitCode = $LASTEXITCODE
+                      if ($warmExitCode -ne 0) {
+                          Write-Warning "Pipeline warm-up ended with code $warmExitCode. The game completed; the next run will continue building missing pipelines as needed."
+                      } else {
+                          Write-Host 'Used pipelines saved. Unchanged pipelines will be reused on the next launch.'
+                      }
+                  }
+                  finally {
+                      Remove-Item Env:VICTORY_WARM_SHARED -ErrorAction SilentlyContinue
+                  }
+              }
+              $global:LASTEXITCODE = $gameExitCode
+'@
+          $content = $content.Replace($tailNeedle, $tailReplacement.TrimEnd())
+          Set-Content -LiteralPath $path -Value $content -Encoding utf8
+          Write-Host 'Patched launcher to warm only previously used pipelines after a normal game exit.'
+
+      - name: Assemble minimal standalone package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:GITHUB_WORKSPACE '.sandbar-source'
+          $out = Join-Path $env:GITHUB_WORKSPACE 'dist\SandBar-Ultimate'
+          New-Item -ItemType Directory -Force -Path (Join-Path $out 'target\release'), (Join-Path $out 'scripts') | Out-Null
+          Copy-Item (Join-Path $root 'target\release\victory.exe') (Join-Path $out 'target\release\victory.exe')
+          Copy-Item (Join-Path $root 'scripts\play-nvidia.ps1') (Join-Path $out 'scripts\play-nvidia.ps1')
+          Copy-Item (Join-Path $root 'scripts\preload-window.ps1') (Join-Path $out 'scripts\preload-window.ps1')
+          Copy-Item (Join-Path $root 'bindings.ini') (Join-Path $out 'bindings.ini')
+          Copy-Item (Join-Path $root 'LICENSE') (Join-Path $out 'LICENSE.txt')
+          Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'standalone\Play-SandBar.ps1') (Join-Path $out 'Play-SandBar.ps1')
+          Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'standalone\Play-SandBar.cmd') (Join-Path $out 'Play-SandBar.cmd')
+          Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'standalone\README-START.txt') (Join-Path $out 'README-START.txt')
+          Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'standalone\SOURCE.txt') (Join-Path $out 'SOURCE.txt')
+          $exe = Join-Path $out 'target\release\victory.exe'
+          $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "SHA256  target/release/victory.exe" | Set-Content -LiteralPath (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii
+          "$hash  target/release/victory.exe" | Add-Content -LiteralPath (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii
+          "Built from SandBar source commit 38c03030cf87d7e94149c45b46fadfb98f4ca3e4" | Set-Content -LiteralPath (Join-Path $out 'BUILD-INFO.txt') -Encoding ascii
+          "Executable SHA-256: $hash" | Add-Content -LiteralPath (Join-Path $out 'BUILD-INFO.txt') -Encoding ascii
+
+      - name: Update Microsoft Defender signatures and scan package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $status = Get-MpComputerStatus -ErrorAction Stop
+          if (-not $status.AntivirusEnabled -or -not $status.RealTimeProtectionEnabled) {
+            throw 'Microsoft Defender antivirus or real-time protection is unavailable; refusing to publish an unscanned binary.'
+          }
+          Update-MpSignature -ErrorAction Stop
+          $updated = Get-MpComputerStatus -ErrorAction Stop
+          Write-Host "Defender engine: $($updated.AMEngineVersion); signatures: $($updated.AntivirusSignatureVersion); updated: $($updated.AntivirusSignatureLastUpdated)"
+          $before = @((Get-MpThreatDetection -ErrorAction SilentlyContinue | ForEach-Object { "$($_.DetectionID)" }))
+          $scanPath = Join-Path $env:GITHUB_WORKSPACE 'dist\SandBar-Ultimate'
+          Start-MpScan -ScanType CustomScan -ScanPath $scanPath -ErrorAction Stop
+          $after = @(Get-MpThreatDetection -ErrorAction SilentlyContinue)
+          $newDetections = @($after | Where-Object { "$($_.DetectionID)" -notin $before })
+          if ($newDetections.Count -gt 0) {
+            $newDetections | Format-List * | Out-String | Write-Host
+            throw 'Microsoft Defender reported a new detection in the generated package; artifact publication is blocked.'
+          }
+          Write-Host 'Microsoft Defender custom scan completed with no new detections.'
+
+      - name: Upload scanned Windows package
+        uses: actions/upload-artifact@v4
+        with:
+          name: sandbar-ultimate-windows-x64
+          path: dist/SandBar-Ultimate/
+          if-no-files-found: error
+          retention-days: 14
