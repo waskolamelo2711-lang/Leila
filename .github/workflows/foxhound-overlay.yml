@@ -3,11 +3,14 @@ name: Foxhound F4 overlay build
 on:
   push:
     branches:
-      - feature/foxhound-base-8gb-optimization
+      - agent/freebuff-foxhound-integration
     paths:
+      - "engine/FOXHOUND"
       - "engine/foxhound-overlay/**"
       - "engine/apply-foxhound-overlay.ps1"
+      - "engine/build-foxhound.ps1"
       - "engine/build-foxhound-stage.ps1"
+      - "engine/translator-key.ps1"
       - ".github/workflows/foxhound-overlay.yml"
   workflow_dispatch:
 
@@ -20,10 +23,22 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
-      - name: Checkout Leila
+      # github.sha is the pushed commit, and the branch selected for a manual run.
+      - name: Checkout the triggering commit
         uses: actions/checkout@v4
         with:
-          ref: feature/foxhound-base-8gb-optimization
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Verify the checkout is the triggering commit
+        shell: pwsh
+        run: |
+          $head = (& git rev-parse HEAD).Trim()
+          if ($head -ne $env:GITHUB_SHA.ToLower()) {
+            throw "Checked out $head but the run was triggered for $($env:GITHUB_SHA)."
+          }
+          Write-Host "Building Leila commit $head"
 
       - name: Install pinned Rust toolchain from Foxhound
         shell: pwsh
@@ -32,9 +47,52 @@ jobs:
           rustup default 1.98.1
           rustup target add x86_64-pc-windows-msvc
 
+      # build-foxhound-stage.ps1 checks out the commit in engine/FOXHOUND, applies the F4
+      # overlay through apply-foxhound-overlay.ps1 (which refuses any other base commit)
+      # and writes the built commit and hash into foxhound-staging.txt.
       - name: Build Foxhound with Leila F4 overlay
         shell: pwsh
         run: .\engine\build-foxhound-stage.ps1
+
+      - name: Verify the staging build
+        shell: pwsh
+        run: |
+          $dir = 'launcher/src-tauri/resources/foxhound-staging'
+          $pin = (Get-Content engine/FOXHOUND -Raw).Trim()
+          if ($pin -notmatch '^[0-9a-f]{40}$') { throw "engine/FOXHOUND does not hold a full commit: $pin" }
+
+          $manifestPath = Join-Path $dir 'foxhound-staging.txt'
+          if (-not (Test-Path $manifestPath)) { throw "Missing staging manifest: $manifestPath" }
+          $manifest = @((Get-Content $manifestPath -Raw).Trim() -split "`r?`n")
+          if ($manifest[0].Trim() -ne $pin) {
+            throw "The staged engine is $($manifest[0]), expected the pinned Foxhound commit $pin."
+          }
+
+          $binary = Join-Path $dir 'victory.exe'
+          if (-not (Test-Path $binary)) { throw "The staging build produced no victory.exe." }
+          if ((Get-Item $binary).Length -le 0) { throw "The staging victory.exe is empty." }
+
+          $hash = (Get-FileHash $binary -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne $manifest[1].Trim()) {
+            throw "victory.exe sha256 is $hash but the manifest records $($manifest[1])."
+          }
+          if (-not (Test-Path (Join-Path $dir 'LICENSE.txt'))) { throw "The staging build produced no LICENSE.txt." }
+
+          # The overlay proof travels with the artifact: the host patch only applies to the
+          # pinned commit and refuses an already-present host/leila.rs.
+          Set-Content -Path (Join-Path $dir 'victory.exe.sha256') -Value "$hash  victory.exe" -Encoding ascii
+
+          Write-Host "Foxhound commit: $pin"
+          Write-Host "Leila commit:    $($env:GITHUB_SHA)"
+          Write-Host "victory.exe sha256: $hash"
+          @(
+            '## Foxhound F4 overlay staging build'
+            ''
+            "- Leila commit: ``$($env:GITHUB_SHA)``"
+            "- Foxhound commit: ``$pin`` (release v0.8.2)"
+            "- F4 overlay patch: applied by ``engine/apply-foxhound-overlay.ps1``"
+            "- victory.exe SHA-256: ``$hash``"
+          ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
 
       - name: Upload staging binary and manifest
         uses: actions/upload-artifact@v4
@@ -42,6 +100,7 @@ jobs:
           name: foxhound-f4-overlay-windows-x64
           path: |
             launcher/src-tauri/resources/foxhound-staging/victory.exe
+            launcher/src-tauri/resources/foxhound-staging/victory.exe.sha256
             launcher/src-tauri/resources/foxhound-staging/foxhound-staging.txt
             launcher/src-tauri/resources/foxhound-staging/LICENSE.txt
           if-no-files-found: error
