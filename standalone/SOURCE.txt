@@ -1,0 +1,6 @@
+Projet source : https://github.com/SandBar-developer/VIctory-SandBar
+Commit source epingle : 38c03030cf87d7e94149c45b46fadfb98f4ca3e4
+Version annoncee par le depot au 2 decembre 2026 : 0.3.1
+Licence du projet : GPL-3.0-or-later
+Base moteur : Foxhound, integree en amont dans VIctory-SandBar depuis le 26 novembre 2026.
+Aucun executable du jeu, asset du jeu ou dump du jeu n'est inclus dans ce paquet.
