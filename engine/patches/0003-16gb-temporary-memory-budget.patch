@@ -1,0 +1,89 @@
+diff --git a/crates/victory-gpu/src/texture.rs b/crates/victory-gpu/src/texture.rs
+--- a/crates/victory-gpu/src/texture.rs
++++ b/crates/victory-gpu/src/texture.rs
+@@ -577,19 +577,44 @@
+     // A list that recorded an upload or a check holds the staging until it
+     // is reset: one only the table holds is named by no list, recorded or
+     // running.
+     let (mut went, mut bytes) = (0u64, 0u64);
+-    map.retain(|_, s| {
+-        let keep = Arc::strong_count(s) > 1
+-            || !crate::host::long_ago(s.used.load(Relaxed), idle_ms, IDLE_FRAMES);
+-        if !keep {
+-            LET_GO[0].fetch_add(1, Relaxed);
+-            LET_GO[1].fetch_add(s.bytes, Relaxed);
+-            went += 1;
+-            bytes += s.bytes;
+-        }
+-        keep
+-    });
++    // On limited-RAM PCs, bound the reusable full-texture staging cache.
++    // The map is only a cache: list-held buffers are excluded and remain
++    // alive until their GPU work has completed.
++    const MIB: u64 = 1 << 20;
++    let budget = if !crate::residency::limited_host_ram() {
++        u64::MAX
++    } else if crate::residency::critical_commit() {
++        96 * MIB
++    } else if crate::residency::pressured() {
++        192 * MIB
++    } else {
++        384 * MIB
++    };
++    let mut candidates: Vec<(u64, usize)> = map
++        .iter()
++        .filter_map(|(&key, staging)| {
++            (Arc::strong_count(staging) == 1)
++                .then_some((staging.used.load(Relaxed), key))
++        })
++        .collect();
++    candidates.sort_unstable_by_key(|&(used, _)| used);
++    let mut total = map.values().fold(0u64, |sum, staging| sum.saturating_add(staging.bytes));
++    for (_, key) in candidates {
++        let Some(staging) = map.get(&key) else { continue };
++        let unheld = Arc::strong_count(staging) == 1;
++        let idle = crate::host::long_ago(staging.used.load(Relaxed), idle_ms, IDLE_FRAMES);
++        if unheld && (idle || total > budget)
++            && let Some(staging) = map.remove(&key)
++        {
++                LET_GO[0].fetch_add(1, Relaxed);
++                LET_GO[1].fetch_add(staging.bytes, Relaxed);
++                went += 1;
++                bytes += staging.bytes;
++                total = total.saturating_sub(staging.bytes);
++        }
++    }
+     if went > 0 {
+-        crate::host::trail(|| format!("sweep: {went} staging buffers of textures let go ({} KiB), held by no list", bytes >> 10));
++        crate::host::trail(|| format!("sweep: {went} staging buffers of textures let go ({} KiB), held by no list; cache now {} MiB", bytes >> 10, total >> 20));
+     }
+ }
+diff --git a/crates/victory-gpu/src/shadow.rs b/crates/victory-gpu/src/shadow.rs
+--- a/crates/victory-gpu/src/shadow.rs
++++ b/crates/victory-gpu/src/shadow.rs
+@@ -1671,20 +1671,22 @@
+ fn snapshots_kept() -> usize {
+     static MOST: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+-    *MOST.get_or_init(|| std::env::var("VICTORY_SNAPSHOT_POOL").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(1024))
++    *MOST.get_or_init(|| std::env::var("VICTORY_SNAPSHOT_POOL").ok().and_then(|v| v.trim().parse().ok()).unwrap_or_else(|| if crate::residency::limited_host_ram() { 8 } else { 1024 }))
+ }
+ 
+ /// Returns a snapshot buffer to the pool: at most [`snapshots_kept`] kept,
+ /// the largest, and of those the largest one and the next ones up to `KEPT`
+ /// bytes in all.
+ fn give_back(v: Vec<u8>) {
+-    const KEPT: usize = 512 << 20;
++    // Snapshots are optional copy-back scratch. Keep a smaller cache on
++    // limited-RAM PCs; oversized buffers are returned to Windows.
++    let kept_bytes: usize = if crate::residency::limited_host_ram() { 128 << 20 } else { 512 << 20 };
+     let mut pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
+     pool.push(v);
+     pool.sort_by_key(|v| std::cmp::Reverse(v.capacity()));
+     let (mut kept, mut total) = (0, 0usize);
+     for v in pool.iter().take(snapshots_kept()) {
+         total = total.saturating_add(v.capacity());
+-        if kept > 0 && total > KEPT {
++        if total > kept_bytes {
+             break;
+         }
+         kept += 1;

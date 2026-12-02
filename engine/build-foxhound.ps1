@@ -44,8 +44,9 @@ try {
     Set-Content -Path (Join-Path $Out 'foxhound.txt') -Value $manifest -NoNewline
 
     # What this build carries beyond upstream. The launcher reads this before it asks for the
-    # F4 overlay: upstream Foxhound has no such switch, Leila's overlay adds it.
-    Set-Content -Path (Join-Path $Out 'capabilities.txt') -Value 'f4-overlay' -NoNewline
+    # F4 overlay: upstream Foxhound has no such switch, Leila's overlay adds it. The second line
+    # records the CPU and 16 GiB memory tuning applied by apply-foxhound-overlay.ps1.
+    Set-Content -Path (Join-Path $Out 'capabilities.txt') -Value "f4-overlay`nperformance-16gb" -NoNewline
 }
 finally { Pop-Location }
 

@@ -1,0 +1,62 @@
+diff --git a/crates/victory-gpu/src/list/thin.rs b/crates/victory-gpu/src/list/thin.rs
+index 557c89d..ea71f6a 100644
+--- a/crates/victory-gpu/src/list/thin.rs
++++ b/crates/victory-gpu/src/list/thin.rs
+@@ -455,8 +455,31 @@ fn back_list(kind: u32) -> This {
+     list
+ }
+ 
++/// How many threads translate list calls on a PC of `logical` processors,
++/// unless `VICTORY_THIN_THREADS` says: 8 from 16 logical processors on (the
++/// number every PC used before), 6 from 12, 4 below. With 8 on a processor of
++/// 6 cores or fewer the title's own threads and ours want more processors
++/// than there are; upstream's steps follow VIctory AMD's launcher and were
++/// measured on a 16-processor PC, where the count stays 8.
++fn default_threads(logical: usize) -> usize {
++    match logical {
++        0..=11 => 4,
++        12..=15 => 6,
++        _ => 8,
++    }
++}
++
++/// The number of threads to start: `requested` (`VICTORY_THIN_THREADS`) or
++/// [`default_threads`], clamped to the range the thread names allow.
++fn thread_count(requested: Option<usize>, logical: usize) -> usize {
++    requested.unwrap_or_else(|| default_threads(logical)).clamp(1, 32)
++}
++
+ fn start() {
+-    let threads = std::env::var("VICTORY_THIN_THREADS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(8usize).clamp(1, 32);
++    let threads = thread_count(
++        std::env::var("VICTORY_THIN_THREADS").ok().and_then(|v| v.trim().parse().ok()),
++        std::thread::available_parallelism().map_or(16, |n| n.get()),
++    );
+     for i in 0..threads {
+         let worker = move || {
+             crate::cores::keep_many_on_fast_cores("victory-list");
+@@ -1052,6 +1075,24 @@ mod tests {
+     use super::*;
+     use std::cell::Cell;
+ 
++    /// The list threads follow the processor: 8 from 16 logical processors
++    /// on, 6 from 12, 4 below.
++    #[test]
++    fn list_threads_follow_the_processor() {
++        for (logical, expected) in [(1, 4), (6, 4), (11, 4), (12, 6), (15, 6), (16, 8), (32, 8)] {
++            assert_eq!(super::thread_count(None, logical), expected, "logical processors: {logical}");
++        }
++    }
++
++    /// `VICTORY_THIN_THREADS` still overrides the default, and an explicit
++    /// value is clamped to the range the thread names allow.
++    #[test]
++    fn list_thread_override_is_kept_and_clamped() {
++        assert_eq!(super::thread_count(Some(3), 12), 3);
++        assert_eq!(super::thread_count(Some(0), 12), 1);
++        assert_eq!(super::thread_count(Some(99), 12), 32);
++    }
++
+     /// The pipeline the tests take for one of the bake's.
+     pub(super) const BAKE: This = 0x1000 as This;
+ 

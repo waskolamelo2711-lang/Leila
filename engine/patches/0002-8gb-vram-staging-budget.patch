@@ -1,0 +1,68 @@
+diff --git a/crates/victory-gpu/src/draw.rs b/crates/victory-gpu/src/draw.rs
+--- a/crates/victory-gpu/src/draw.rs
++++ b/crates/victory-gpu/src/draw.rs
+@@ -6277,16 +6277,16 @@
+ 
+ /// Per-frame texture staging byte budget scaled from the adapter's local VRAM
+ /// budget (`None` keeps the 192 MiB 12 GiB baseline).
+-fn staging_budget_per_frame(vram_budget: Option<u64>) -> u64 {
+-    const GIB: u64 = 1 << 30;
+-    const MIB: u64 = 1 << 20;
+-    match vram_budget {
+-        Some(budget) if budget <= 6 * GIB => 96 * MIB,
+-        Some(budget) if budget >= 20 * GIB => 384 * MIB,
+-        Some(budget) if budget > 12 * GIB => 256 * MIB,
+-        _ => 192 * MIB,
+-    }
+-}
++fn staging_budget_per_frame(vram_budget: Option<u64>) -> u64 {
++    const GIB: u64 = 1 << 30;
++    const MIB: u64 = 1 << 20;
++    match vram_budget {
++        Some(budget) if budget <= 8 * GIB => 96 * MIB,
++        Some(budget) if budget >= 20 * GIB => 384 * MIB,
++        Some(budget) if budget > 12 * GIB => 256 * MIB,
++        _ => 192 * MIB,
++    }
++}
+ 
+ #[cfg(test)]
+ mod tests {
+@@ -6324,21 +6324,22 @@
+     }
+ 
+     #[test]
+-    fn staging_budget_scales_with_vram_budget() {
+-        const GIB: u64 = 1 << 30;
+-        const MIB: u64 = 1 << 20;
+-        assert_eq!(staging_budget_per_frame(None), 192 * MIB);
+-        assert_eq!(staging_budget_per_frame(Some(4 * GIB)), 96 * MIB);
+-        assert_eq!(staging_budget_per_frame(Some(6 * GIB)), 96 * MIB);
+-        assert_eq!(staging_budget_per_frame(Some(8 * GIB)), 192 * MIB);
+-        assert_eq!(staging_budget_per_frame(Some(12 * GIB)), 192 * MIB);
+-        assert_eq!(staging_budget_per_frame(Some(13 * GIB)), 256 * MIB);
+-        assert_eq!(staging_budget_per_frame(Some(14 * GIB)), 256 * MIB);
+-        assert_eq!(staging_budget_per_frame(Some(16 * GIB)), 256 * MIB);
+-        assert_eq!(staging_budget_per_frame(Some(20 * GIB)), 384 * MIB);
+-        assert_eq!(staging_budget_per_frame(Some(24 * GIB)), 384 * MIB);
+-        assert_eq!(staging_budget_per_frame(Some(32 * GIB)), 384 * MIB);
+-    }
++    fn staging_budget_scales_with_vram_budget() {
++        const GIB: u64 = 1 << 30;
++        const MIB: u64 = 1 << 20;
++        assert_eq!(staging_budget_per_frame(None), 192 * MIB);
++        assert_eq!(staging_budget_per_frame(Some(4 * GIB)), 96 * MIB);
++        assert_eq!(staging_budget_per_frame(Some(6 * GIB)), 96 * MIB);
++        assert_eq!(staging_budget_per_frame(Some(8 * GIB)), 96 * MIB);
++        assert_eq!(staging_budget_per_frame(Some(9 * GIB)), 192 * MIB);
++        assert_eq!(staging_budget_per_frame(Some(12 * GIB)), 192 * MIB);
++        assert_eq!(staging_budget_per_frame(Some(13 * GIB)), 256 * MIB);
++        assert_eq!(staging_budget_per_frame(Some(14 * GIB)), 256 * MIB);
++        assert_eq!(staging_budget_per_frame(Some(16 * GIB)), 256 * MIB);
++        assert_eq!(staging_budget_per_frame(Some(20 * GIB)), 384 * MIB);
++        assert_eq!(staging_budget_per_frame(Some(24 * GIB)), 384 * MIB);
++        assert_eq!(staging_budget_per_frame(Some(32 * GIB)), 384 * MIB);
++    }
+ 
+     /// The bake's decoration records: the range at byte 0x78 of its
+     /// constants, only a plausible one.

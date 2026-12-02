@@ -88,6 +88,37 @@ Stop is not a failure. The button marks the launch as stopped (`Shared::stopped`
 killed that way is never taken for a failed start, and the game is not started again — on Foxhound
 or on the previous engine — even when the killed process reports a non-zero code.
 
+## OpenCode CPU and memory tuning
+
+The fork carries the tuning measured on a 6-core / 12-thread Ryzen 5 5600 with 16 GiB of RAM and an
+8 GB RTX 5060 Ti. `engine/apply-foxhound-overlay.ps1` applies it to the pinned v0.8.2 source, in the
+order that was validated: the fork-owned `residency.rs` override first, then the four patches, then
+the F4 overlay, then the compilation. Every patch is checked with `git apply --check` before it is
+applied, and the override only lands on the exact upstream blob it was written against, so a
+source change fails the build instead of silently dropping the override.
+
+| File | Effect |
+| --- | --- |
+| `engine/overrides/crates/victory-gpu/src/residency.rs` | Host-memory admission: earlier pressure with hysteresis, a 4 GiB physical reserve, smaller speculative prefetch ceilings and bounded staging/snapshot caches on limited-RAM PCs. Defines `compact_host_ram()` (16.5 GiB or less) and `limited_host_ram()` (32 GiB or less, or `VICTORY_RESIDENCY_LIMITED`). |
+| `engine/patches/0002-8gb-vram-staging-budget.patch` | Per-frame texture staging budget drops to 96 MiB when the live WDDM local-memory budget is 8 GiB or less, instead of 192 MiB. |
+| `engine/patches/0003-16gb-temporary-memory-budget.patch` | Bounds the reusable full-texture staging cache (384 / 192 / 96 MiB by pressure) and the copy-back snapshot pool (128 MiB, 8 entries) on limited-RAM PCs; only unheld least-recently-used buffers are evicted. |
+| `engine/patches/0004-logical-cpu-thin-threads.patch` | List-translation threads follow the processor: 4 below 12 logical processors, 6 from 12 to 15, 8 from 16. The Ryzen 5 5600 (6 cores / 12 threads) therefore starts 6 instead of 8. |
+| `engine/patches/0005-16gb-texture-window-defaults.patch` | On a 16 GiB-class PC the texture-window grid defaults to 1 MiB with trimmed tails, and a rewritten slot keeps showing its previous texture. |
+
+Each default only applies when its own variable is absent. `VICTORY_THIN_THREADS` still wins over
+the automatic thread count (and is clamped to 1-32); `VICTORY_WINDOW_KB`, `VICTORY_WINDOW_TAILS`,
+`VICTORY_KEEP_SHOWN`, `VICTORY_SNAPSHOT_POOL` and `VICTORY_RESIDENCY_LIMITED` win over the new
+defaults. No texture is dropped and no mip level is removed: full mip chains stay enabled
+(`VICTORY_LEVELS_ON_DEMAND=0`), and the patch set does not lower texture quality.
+
+`engine/PROFILING.md` lists the log lines to read and `engine/tools/analyze_foxhound_log.py`
+summarises one or more `game-*.log` files (standard library only). The preparation step also
+refuses to build when the pinned source no longer contains the CPU-submission, copy-back,
+texture-pass, GPU-wait and RAM/VRAM-residency counters those documents rely on.
+
+These values are compiled and unit tested, not measured in game: no controlled before/after run
+exists yet, so this section claims no FPS gain.
+
 ## Still needed
 
 - Build `resources/foxhound` on Windows and run the game: `.\engine\build-foxhound.ps1`.

@@ -1,0 +1,86 @@
+diff --git a/crates/victory-gpu/src/descriptor/host.rs b/crates/victory-gpu/src/descriptor/host.rs
+index e15fa7a..76d6e81 100644
+--- a/crates/victory-gpu/src/descriptor/host.rs
++++ b/crates/victory-gpu/src/descriptor/host.rs
+@@ -5803,14 +5803,22 @@ fn kin(old: &View, new: &View) -> Kin {
+ /// showing the one it shows until the new one is made and its upload has run
+ /// (`VICTORY_KEEP_SHOWN`): 0: never, it reads as zeros, then as the neutral
+ /// texture; 1: one of the same kind in another place or size; 2: any of the
+-/// same dimension.
++/// same dimension. On a 16 GiB-class PC the default is 2; the switch still
++/// overrides it.
+ fn keep_shown() -> u8 {
+     #[cfg(feature = "diagnostics")]
+     if let Some(on) = crate::ab::pick("VICTORY_KEEP_SHOWN") {
+         return if on { 2 } else { 0 };
+     }
+     static KEEP: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+-    *KEEP.get_or_init(|| std::env::var("VICTORY_KEEP_SHOWN").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(1))
++    *KEEP.get_or_init(|| {
++        let keep = std::env::var("VICTORY_KEEP_SHOWN")
++            .ok()
++            .and_then(|v| v.trim().parse().ok())
++            .unwrap_or_else(|| if crate::residency::compact_host_ram() { 2 } else { 1 });
++        tracing::info!(keep, "texture slots written with another texture keep what they showed (VICTORY_KEEP_SHOWN)");
++        keep
++    })
+ }
+ 
+ /// Slots that showed a texture and were written with a view of another,
+diff --git a/crates/victory-gpu/src/shadow.rs b/crates/victory-gpu/src/shadow.rs
+index 963766f..44c4e42 100644
+--- a/crates/victory-gpu/src/shadow.rs
++++ b/crates/victory-gpu/src/shadow.rs
+@@ -6098,14 +6098,21 @@ const WINDOW: u64 = 4 << 20;
+ /// window ends nearer to what is read. An ask without a length keeps the
+ /// 4 MiB grid whatever is set: a root view reads from its address to its
+ /// window's end, and mesh streams bound that way reach megabytes.
+-/// shortcut: the default stays 4 MiB until a run with the memory line's
+-/// window counts has shown what the finer grids give; the same memory
+-/// asked for with different ranges then lies in more than one window.
++/// shortcut: the default is 4 MiB, or 1 MiB on a 16 GiB-class PC
++/// ([`crate::residency::compact_host_ram`]); `VICTORY_WINDOW_KB` still
++/// overrides it. A run with the memory line's window counts shows what the
++/// finer grid gives; the same memory asked for with different ranges then
++/// lies in more than one window.
+ fn window() -> u64 {
+     static GRID: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+     *GRID.get_or_init(|| {
+-        let kb = std::env::var("VICTORY_WINDOW_KB").ok().and_then(|v| v.trim().parse::<u64>().ok());
+-        grid(kb)
++        let kb = match std::env::var("VICTORY_WINDOW_KB") {
++            Ok(value) => value.trim().parse::<u64>().ok(),
++            Err(_) => crate::residency::compact_host_ram().then_some(1024),
++        };
++        let bytes = grid(kb);
++        tracing::info!(window_kb = bytes >> 10, "windows on title memory (VICTORY_WINDOW_KB)");
++        bytes
+     })
+ }
+ 
+@@ -6134,7 +6141,8 @@ fn window_of(address: u64, end: u64, grid: u64) -> (u64, u64) {
+ /// window is the cell's tail from the ask's step on ([`TAIL_STEP`]); an ask
+ /// lower in the cell later makes a longer tail, which every ask from then
+ /// on takes, and the shorter one goes when nothing holds it any more.
+-/// shortcut: off unless `VICTORY_WINDOW_TAILS=1`. A longer tail is another
++/// shortcut: off unless `VICTORY_WINDOW_TAILS=1`; on by default on a
++/// 16 GiB-class PC whose window grid is below 4 MiB. A longer tail is another
+ /// host buffer than the shorter one: what was bound to the shorter stays
+ /// right only because every list brings up to date the copy it bound
+ /// (`draw.rs` keeps a root view's copy with its slot). It pays only
+@@ -6143,7 +6151,14 @@ fn window_of(address: u64, end: u64, grid: u64) -> (u64, u64) {
+ /// tail is that.
+ fn tails() -> bool {
+     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+-    *ON.get_or_init(|| std::env::var_os("VICTORY_WINDOW_TAILS").is_some_and(|v| v == "1"))
++    *ON.get_or_init(|| {
++        let on = match std::env::var_os("VICTORY_WINDOW_TAILS") {
++            Some(value) => value == "1",
++            None => crate::residency::compact_host_ram() && window() < WINDOW,
++        };
++        tracing::info!(tails = on, "windows on title memory trim their tails (VICTORY_WINDOW_TAILS)");
++        on
++    })
+ }
+ 
+ /// Tails begin on multiples of this. A longer tail is a new host buffer,

@@ -34,7 +34,7 @@ try {
     Copy-Item $Binary (Join-Path $Out 'victory.exe') -Force
     Copy-Item (Join-Path $Work 'LICENSE') (Join-Path $Out 'LICENSE.txt') -Force
     $Hash = (Get-FileHash (Join-Path $Out 'victory.exe') -Algorithm SHA256).Hash.ToLower()
-    $Manifest = @($Commit, $Hash, 'F4 GPU overlay: staged; game actions not wired') -join [Environment]::NewLine
+    $Manifest = @($Commit, $Hash, 'F4 GPU overlay and 16 GiB CPU/memory tuning: staged; game actions not wired') -join [Environment]::NewLine
     Set-Content -Path (Join-Path $Out 'foxhound-staging.txt') -Value $Manifest -NoNewline
 }
 finally { Pop-Location }

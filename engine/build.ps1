@@ -8,7 +8,11 @@ $PSDefaultParameterValues['*:ErrorAction'] = 'Stop'
 
 $upstream = 'https://github.com/trustno1-coder/VIctory-NVIDIA.git'
 $base = (Get-Content (Join-Path $PSScriptRoot 'BASE') -Raw).Trim()
-$patches = Get-ChildItem (Join-Path $PSScriptRoot 'patches') -Filter '*.patch' | Sort-Object Name
+# `patches` also holds Foxhound's source patches (0002-8gb-vram-staging-budget and the other
+# three, applied by apply-foxhound-overlay.ps1). This Victory build takes only the Leila series,
+# which every one of its files names; `git am` cannot apply the Foxhound patches to another tree.
+$patches = Get-ChildItem (Join-Path $PSScriptRoot 'patches') -Filter '*.patch' |
+    Where-Object { $_.Name -match '-Leila-' } | Sort-Object Name
 
 if (-not (Test-Path (Join-Path $Work '.git'))) {
     git clone --quiet --filter=blob:none $upstream $Work 2>$null

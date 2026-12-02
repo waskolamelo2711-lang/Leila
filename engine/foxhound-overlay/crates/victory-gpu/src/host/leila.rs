@@ -25,6 +25,7 @@ use super::{Host, HostList, transition};
 static MENU_OPEN: AtomicBool = AtomicBool::new(false);
 
 /// Whether the F4 overlay is currently open; exposed for the future HLE input bridge.
+#[allow(dead_code)] // Called by the HLE input bridge once it exists; nothing here calls it yet.
 pub fn menu_open() -> bool { MENU_OPEN.load(Ordering::Relaxed) }
 
 /// What the menu asks the game to do.
@@ -54,6 +55,7 @@ pub struct Actions {
 static ACTIONS: OnceLock<Actions> = OnceLock::new();
 
 /// The engine lends the menu its actions (once, at start, when the game's code was found).
+#[allow(dead_code)] // Called by the game-side action bridge once it exists; nothing here calls it yet.
 pub fn provide(actions: Actions) {
     let _ = ACTIONS.set(actions);
 }

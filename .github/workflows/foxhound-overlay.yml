@@ -7,6 +7,10 @@ on:
     paths:
       - "engine/FOXHOUND"
       - "engine/foxhound-overlay/**"
+      - "engine/patches/**"
+      - "engine/overrides/**"
+      - "engine/tools/**"
+      - "engine/PROFILING.md"
       - "engine/apply-foxhound-overlay.ps1"
       - "engine/build-foxhound.ps1"
       - "engine/build-foxhound-stage.ps1"
@@ -91,6 +95,7 @@ jobs:
             "- Leila commit: ``$($env:GITHUB_SHA)``"
             "- Foxhound commit: ``$pin`` (release v0.8.2)"
             "- F4 overlay patch: applied by ``engine/apply-foxhound-overlay.ps1``"
+            "- Performance overlay: residency override and patches 0002-0005 applied"
             "- victory.exe SHA-256: ``$hash``"
           ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
 
