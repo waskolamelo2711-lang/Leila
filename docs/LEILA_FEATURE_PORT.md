@@ -108,3 +108,25 @@ Preserve the current user setting and output location:
 ## Current implementation boundary
 
 No runtime code is claimed as ported in this commit. The first implementation commit must add the generic decoder and its synthetic tests, then the bounded profile hook contract, then the F4 UI/action bridge. A Windows build and a test using the user's own supported game installation are required before the feature can be marked complete.
+
+
+## Progress update — first F4 GPU overlay stage
+
+Implemented in `engine/foxhound-overlay` on the Leila migration branch:
+
+- Reconstructed the latest Leila menu presenter and visual revision into a Foxhound-side `victory-gpu/src/host/leila.rs` overlay module.
+- Added the D3D12 presenter integration patch: module declaration, presenter-owned menu state, draw call, per-frame input processing and construction.
+- Added a local `MENU_OPEN` state with a public `menu_open()` query for the future HLE input bridge; this avoids depending on Leila's old crate-global symbol.
+- Pinned the overlay to Foxhound commit `7dbcdcb1db820785b7134db9a33a34c2c6a9b64d`.
+- Added `engine/apply-foxhound-overlay.ps1` and an isolated `engine/build-foxhound-stage.ps1` which builds into `foxhound-staging` rather than replacing the current engine.
+
+### What this stage does not do yet
+
+- The menu's typed `Ask` interface is present, but no provider is registered; the game-specific actions are intentionally unavailable.
+- The HLE input bridge does not yet suppress keyboard input while the overlay is open.
+- The launcher does not yet set the new engine's menu option or adapt Foxhound's CLI contract.
+- JSON save capture is not part of this GPU overlay stage.
+
+### Validation
+
+The five host integration patch hunks were checked against the exact pinned Foxhound `host.rs` and all context/counts match. No Windows `git apply`, Cargo build, D3D12 run or in-game test has been executed in this environment. Do not mark the F4 port runtime-ready until the staging build and Windows regression tests pass.
