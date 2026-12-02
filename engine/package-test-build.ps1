@@ -174,6 +174,7 @@ $manifest = [ordered]@{
         exe = 'engine/victory.exe'
         sha256 = $victoryHash
         translator = $victoryTranslator
+        source = 'Prebuilt previous engine from the repository CI artifact LEILA-8GB-OPTIMIZED-Windows (run 15520433280); the upstream Victory repository is unavailable (DMCA).'
     }
     installLayout = [ordered]@{
         '<install>/foxhound' = 'Foxhound, installed from the launcher'

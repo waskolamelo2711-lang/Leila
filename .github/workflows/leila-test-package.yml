@@ -12,6 +12,8 @@ on:
 
 permissions:
   contents: read
+  # Needed to fetch the prebuilt Victory fallback from an earlier run's artifact.
+  actions: read
 
 jobs:
   package:
@@ -49,10 +51,38 @@ jobs:
           cache: npm
           cache-dependency-path: launcher/package-lock.json
 
-      # The Victory engine stays bundled: it is the fallback when Foxhound fails.
-      - name: Build the Victory fallback engine
+      # The upstream Victory repository was taken down (DMCA, 2026-12-01), so engine/build.ps1 can
+      # no longer clone it. The previous engine is taken from this repository's own CI artifact
+      # instead, then checked against its engine.txt and engine/BASE below.
+      - name: Fetch the prebuilt Victory fallback engine
+        uses: actions/download-artifact@v4
+        with:
+          name: LEILA-8GB-OPTIMIZED-Windows
+          run-id: 15520433280
+          repository: ${{ github.repository }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: engine-fallback
+
+      - name: Install and verify the Victory fallback
         shell: pwsh
-        run: .\engine\build.ps1
+        run: |
+          $source = 'engine-fallback/engine'
+          if (-not (Test-Path "$source/victory.exe")) { throw 'The downloaded artifact has no engine/victory.exe' }
+
+          $lines = @((Get-Content "$source/engine.txt" -Raw) -split "`r?`n" | Where-Object { $_.Trim() })
+          if ($lines.Count -lt 3) { throw 'The fallback engine.txt needs three lines' }
+          $base = (Get-Content engine/BASE -Raw).Trim()
+          if ($lines[0].Trim() -ne $base) { throw "The fallback engine is built from $($lines[0]), not $base" }
+          $hash = (Get-FileHash "$source/victory.exe" -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne $lines[1].Trim()) { throw 'The fallback engine.txt does not match its victory.exe' }
+          foreach ($dll in 'amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_framegeneration_dx12.dll') {
+            if (-not (Test-Path "$source/amd/$dll")) { throw "The fallback engine is missing amd/$dll" }
+          }
+
+          $target = 'launcher/src-tauri/resources/engine'
+          New-Item -ItemType Directory -Force $target | Out-Null
+          Copy-Item "$source/*" $target -Recurse -Force
+          Write-Host "Victory fallback $($lines[0]) victory.exe sha256 $hash"
 
       - name: Build Foxhound with the Leila overlay
         shell: pwsh
