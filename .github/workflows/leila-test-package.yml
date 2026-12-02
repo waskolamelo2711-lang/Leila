@@ -144,8 +144,43 @@ jobs:
       - name: Assemble and verify the complete test package
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           .\engine\package-test-build.ps1 -Commit $env:GITHUB_SHA -Branch $env:GITHUB_REF_NAME
-          if ($LASTEXITCODE -ne 0) { throw 'packaging failed' }
+          # $LASTEXITCODE is undefined when the script ran no native command, and
+          # "$null -ne 0" is true, so check the script's success instead.
+          if (-not $?) { throw 'packaging failed' }
+
+      # Unpack the archive the way a user will and check it against its own manifest.
+      - name: Verify the archive contents
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Get-ChildItem dist/leila-foxhound-test/*.zip | Select-Object -First 1
+          $archiveHash = (Get-FileHash $zip.FullName -Algorithm SHA256).Hash.ToLower()
+          $sidecar = Get-Content "$($zip.FullName).sha256" -Raw
+          if ($sidecar -notmatch $archiveHash) { throw 'the .sha256 file does not match the zip' }
+
+          $dir = Join-Path $env:RUNNER_TEMP 'unpacked'
+          if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
+          Expand-Archive $zip.FullName -DestinationPath $dir -Force
+          $root = Get-ChildItem $dir -Directory | Select-Object -First 1
+          if (-not $root) { throw 'the archive has no top-level package folder' }
+          $dir = $root.FullName
+
+          $manifest = Get-Content (Join-Path $dir 'manifest.json') -Raw | ConvertFrom-Json
+          foreach ($required in 'Leila.exe', 'manifest.json', 'README-TEST.md', 'LICENSE.txt', 'foxhound/victory.exe', 'engine/victory.exe') {
+            if (-not (Test-Path (Join-Path $dir $required))) { throw "$required is missing from the archive" }
+          }
+          foreach ($entry in $manifest.files) {
+            $path = Join-Path $dir $entry.path
+            if (-not (Test-Path $path)) { throw "$($entry.path) is listed in the manifest but missing from the archive" }
+            if ((Get-FileHash $path -Algorithm SHA256).Hash.ToLower() -ne $entry.sha256) { throw "$($entry.path) does not match its manifest hash" }
+          }
+          if ($manifest.files.Count -lt 6) { throw 'the manifest lists too few files' }
+          if ($manifest.foxhound.commit -ne (Get-Content engine/FOXHOUND -Raw).Trim()) { throw 'the manifest Foxhound commit is not the pinned one' }
+          if ($manifest.leila.commit -ne $env:GITHUB_SHA.ToLower()) { throw 'the manifest Leila commit is not the triggering commit' }
+
+          Write-Host "Archive verified: $($manifest.files.Count) files, every SHA-256 matches, zip $archiveHash"
 
       - name: Summarise the package
         shell: pwsh
