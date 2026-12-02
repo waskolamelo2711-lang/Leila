@@ -1,0 +1,147 @@
+name: Leila + Foxhound complete Windows test package
+
+on:
+  push:
+    branches:
+      - agent/freebuff-foxhound-integration
+    paths:
+      - ".github/workflows/leila-test-package.yml"
+      - "engine/**"
+      - "launcher/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Windows x64 complete package
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout the triggering commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Verify the checkout is the triggering commit
+        shell: pwsh
+        run: |
+          $head = (& git rev-parse HEAD).Trim()
+          if ($head -ne $env:GITHUB_SHA.ToLower()) {
+            throw "Checked out $head but the run was triggered for $($env:GITHUB_SHA)."
+          }
+          Write-Host "Building Leila $head on $($env:GITHUB_REF_NAME)"
+
+      - name: Install pinned Rust toolchain from Foxhound
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal --component rustfmt --component clippy
+          rustup default 1.98.1
+          rustup target add x86_64-pc-windows-msvc
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: launcher/package-lock.json
+
+      # The Victory engine stays bundled: it is the fallback when Foxhound fails.
+      - name: Build the Victory fallback engine
+        shell: pwsh
+        run: .\engine\build.ps1
+
+      - name: Build Foxhound with the Leila overlay
+        shell: pwsh
+        run: .\engine\build-foxhound.ps1
+
+      - name: Verify both engines before the launcher embeds them
+        shell: pwsh
+        run: |
+          $engine = 'launcher/src-tauri/resources/engine'
+          $fox = 'launcher/src-tauri/resources/foxhound'
+
+          $lines = @((Get-Content "$engine/engine.txt" -Raw) -split "`r?`n" | Where-Object { $_.Trim() })
+          if ($lines.Count -lt 3) { throw 'engine.txt needs three lines' }
+          if ((Get-FileHash "$engine/victory.exe" -Algorithm SHA256).Hash.ToLower() -ne $lines[1].Trim()) {
+            throw 'engine.txt does not match the Victory victory.exe'
+          }
+
+          $pin = (Get-Content engine/FOXHOUND -Raw).Trim()
+          $foxLines = @((Get-Content "$fox/foxhound.txt" -Raw) -split "`r?`n" | Where-Object { $_.Trim() })
+          if ($foxLines[0].Trim() -ne $pin) { throw "foxhound.txt was built from $($foxLines[0]), not $pin" }
+          if ((Get-FileHash "$fox/victory.exe" -Algorithm SHA256).Hash.ToLower() -ne $foxLines[1].Trim()) {
+            throw 'foxhound.txt does not match the Foxhound victory.exe'
+          }
+          $caps = @((Get-Content "$fox/capabilities.txt" -Raw) -split "`r?`n" | ForEach-Object { $_.Trim() })
+          foreach ($needed in 'f4-overlay', 'performance-16gb') {
+            if ($caps -notcontains $needed) { throw "capabilities.txt does not list $needed" }
+          }
+
+          Write-Host "Victory: $($lines[0])"
+          Write-Host "Foxhound: $pin"
+          Write-Host "Foxhound victory.exe sha256: $($foxLines[1])"
+
+      - name: Build the launcher interface for the tests
+        shell: pwsh
+        working-directory: launcher
+        run: |
+          npm ci
+          if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+          npm run build
+          if ($LASTEXITCODE -ne 0) { throw 'the frontend build failed' }
+
+      # These run against the embedded engines: unpack, install path, previous engine untouched,
+      # rollback. LEILA_REQUIRE_BUNDLED makes a missing engine a failure instead of a skip.
+      - name: Test install, fallback and rollback
+        shell: pwsh
+        env:
+          LEILA_REQUIRE_BUNDLED: "1"
+        run: |
+          cargo test --manifest-path launcher/src-tauri/Cargo.toml --lib
+          if ($LASTEXITCODE -ne 0) { throw 'launcher tests failed' }
+
+      - name: Build Leila.exe
+        shell: pwsh
+        working-directory: launcher
+        run: |
+          npm run release
+          if ($LASTEXITCODE -ne 0) { throw 'the launcher build failed' }
+
+      - name: Assemble and verify the complete test package
+        shell: pwsh
+        run: |
+          .\engine\package-test-build.ps1 -Commit $env:GITHUB_SHA -Branch $env:GITHUB_REF_NAME
+          if ($LASTEXITCODE -ne 0) { throw 'packaging failed' }
+
+      - name: Summarise the package
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem dist/leila-foxhound-test/*.zip | Select-Object -First 1
+          $manifest = Get-Content (Join-Path $zip.DirectoryName ($zip.BaseName + '/manifest.json')) -Raw | ConvertFrom-Json
+          @(
+            '## Leila + Foxhound complete test package'
+            ''
+            "- Leila commit: ``$($manifest.leila.commit)``"
+            "- Foxhound commit: ``$($manifest.foxhound.commit)`` (v0.8.2)"
+            "- Foxhound capabilities: $($manifest.foxhound.capabilities -join ', ')"
+            "- Victory fallback: ``$($manifest.victoryFallback.baseCommit)``"
+            "- Leila.exe SHA-256: ``$($manifest.leila.sha256)``"
+            "- Foxhound victory.exe SHA-256: ``$($manifest.foxhound.sha256)``"
+            "- Victory victory.exe SHA-256: ``$($manifest.victoryFallback.sha256)``"
+            "- Archive: ``$($zip.Name)`` ($($zip.Length) bytes)"
+            "- Archive SHA-256: ``$((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower())``"
+          ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+
+      - name: Upload the complete test package
+        uses: actions/upload-artifact@v4
+        with:
+          name: leila-foxhound-test-windows-x64
+          path: |
+            dist/leila-foxhound-test/*.zip
+            dist/leila-foxhound-test/*.zip.sha256
+          if-no-files-found: error
+          retention-days: 14

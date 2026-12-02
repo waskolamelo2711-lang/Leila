@@ -288,4 +288,75 @@ mod tests {
             .collect();
         assert_eq!(list, ["f4-overlay", "native-output"]);
     }
+
+    /// The engine resources are gitignored, so a plain checkout has none. The package build sets
+    /// `LEILA_REQUIRE_BUNDLED=1` once `resources/foxhound` is built: there, a missing engine must
+    /// fail instead of letting these checks pass without testing anything.
+    fn bundled_or_skip() -> bool {
+        if bundled() {
+            return true;
+        }
+        assert_ne!(
+            std::env::var("LEILA_REQUIRE_BUNDLED").ok().as_deref(),
+            Some("1"),
+            "this build was expected to embed resources/foxhound"
+        );
+        false
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("leila-foxhound-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn unpack_installs_beside_the_previous_engine_and_leaves_it_alone() {
+        if !bundled_or_skip() {
+            return;
+        }
+        let install = scratch("install");
+        // The fallback engine an earlier Leila installed: it must survive a Foxhound install.
+        let victory = install.join("engine");
+        std::fs::create_dir_all(&victory).unwrap();
+        std::fs::write(victory.join("victory.exe"), b"previous engine").unwrap();
+        std::fs::write(victory.join("engine.txt"), "base\nhash\ntranslator").unwrap();
+
+        assert!(unpack(&install).unwrap(), "the first unpack writes the engine");
+        assert!(exe(&install).is_file(), "Foxhound is installed in <install>/foxhound");
+        assert_eq!(installed_version(&install), version());
+        assert!(ready(&install));
+        assert!(!unpack(&install).unwrap(), "a ready copy is not written again");
+
+        // Victory is untouched, and the manifest went with the installed copy.
+        assert_eq!(std::fs::read(victory.join("victory.exe")).unwrap(), b"previous engine");
+        assert_eq!(std::fs::read_to_string(victory.join("engine.txt")).unwrap(), "base\nhash\ntranslator");
+        assert!(manifest_path(&install).is_file());
+        let _ = std::fs::remove_dir_all(&install);
+    }
+
+    #[test]
+    fn a_previous_foxhound_copy_can_be_put_back() {
+        if !bundled_or_skip() {
+            return;
+        }
+        let install = scratch("rollback");
+        assert!(unpack(&install).unwrap());
+
+        // A copy kept from an earlier install.
+        let kept = backups_dir(&install).join("foxhound-previous-1");
+        std::fs::create_dir_all(&kept).unwrap();
+        std::fs::write(kept.join("victory.exe"), b"older engine").unwrap();
+        std::fs::write(kept.join(MANIFEST), "old\nhash\ntranslator").unwrap();
+
+        let restored = restore_previous(&install).unwrap().unwrap();
+        assert_eq!(restored, dir(&install));
+        assert_eq!(std::fs::read(exe(&install)).unwrap(), b"older engine");
+        assert_eq!(installed_commit(&install).as_deref(), Some("old"));
+
+        // The copy that was replaced is kept too, so the rollback itself can be undone.
+        assert!(backups(&install).iter().any(|p| p.join(EXE).is_file()));
+        let _ = std::fs::remove_dir_all(&install);
+    }
 }
