@@ -68,8 +68,10 @@ foreach ($needle in @($foxCommit, $foxHash, 'f4-overlay', 'performance-16gb', $v
 # --- Stage the package. ----------------------------------------------------------------------
 $short = $Commit.Substring(0, 12)
 $name = "leila-foxhound-test-$short"
-$stage = Join-Path $Out $name
-$zip = Join-Path $Out "$name.zip"
+# Normalise the paths: a '..' segment in the default output folder would otherwise make
+# $stage longer than the FullName of the files below it, and Substring would throw.
+$stage = [IO.Path]::GetFullPath((Join-Path $Out $name))
+$zip = [IO.Path]::GetFullPath((Join-Path $Out "$name.zip"))
 if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 if (Test-Path $zip) { Remove-Item -LiteralPath $zip -Force }
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
@@ -144,7 +146,7 @@ $files = @(Get-ChildItem -LiteralPath $stage -Recurse -File |
     Sort-Object FullName |
     ForEach-Object {
         [ordered]@{
-            path = $_.FullName.Substring($stage.Length + 1).Replace('\', '/')
+            path = $_.FullName.Substring($stage.Length).TrimStart('\').Replace('\', '/')
             size = $_.Length
             sha256 = Get-Sha256 $_.FullName
         }
