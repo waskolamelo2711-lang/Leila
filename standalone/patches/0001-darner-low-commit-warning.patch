@@ -1,15 +1,17 @@
-*** Begin Patch
-*** Update File: apps/victory/Cargo.toml
-@@
+diff --git a/apps/victory/Cargo.toml b/apps/victory/Cargo.toml
+--- a/apps/victory/Cargo.toml
++++ b/apps/victory/Cargo.toml
+@@ -25,1 +25,1 @@
 -windows-sys = { workspace = true, features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 +windows-sys = { workspace = true, features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_System_SystemInformation"] }
-*** Update File: apps/victory/src/play.rs
-@@
- fn memory_warning(ram: u64, files: &[String]) -> Option<String> {
-@@
+diff --git a/apps/victory/src/play.rs b/apps/victory/src/play.rs
+--- a/apps/victory/src/play.rs
++++ b/apps/victory/src/play.rs
+@@ -1520,6 +1520,48 @@ fn memory_warning(ram: u64, files: &[String]) -> Option<String> {
+     ))
  }
-+
-+/// A Darner-inspired warning for the *current* Windows commit headroom. The
+ 
++/// A Darner-inspired warning for the current Windows commit headroom. The
 +/// page-file-size check above is only a startup estimate; this catches a
 +/// machine whose commit limit is already nearly exhausted. It never changes
 +/// the user's page-file settings.
@@ -49,19 +51,22 @@
 +        free_commit as f64 / (1u64 << 20) as f64
 +    ))
 +}
-@@
-     if let Some((ram, files)) = victory_hle::streamline::ram_and_page_files()
-         && let Some(warning) = memory_warning(ram, &files)
++
+ /// The file that says this victory.exe (its bytes) had its first start, where
+ /// every shader was made before the game ran: `%LOCALAPPDATA%\\victory\\warmed\\<hash>`.
+@@ -1631,6 +1673,9 @@ pub(crate) fn prepare(o: &Play) -> Result<Ready> {
      {
          println!("{warning}");
      }
 +    if let Some(warning) = low_commit_warning() {
 +        println!("{warning}");
 +    }
-@@
-     fn memory_warned_under_52_gb() {
-@@
-         assert_eq!(memory_warning(16 * GB, &files(&[r"?:\pagefile.sys"])), None);
+ 
+     let home = home()?;
+@@ -2644,5 +2689,17 @@ mod tests {
+         assert_eq!(memory_warning(32 * GB, &files(&[r"C:\\pagefile.sys 16384 20480"])), None, "52 GB");
+         assert_eq!(memory_warning(64 * GB, &[]), None);
+         assert_eq!(memory_warning(16 * GB, &files(&[r"?:\\pagefile.sys"])), None);
      }
 +
 +    #[test]
@@ -76,4 +81,3 @@
 +        assert!(!low_commit(0, 0));
 +    }
  }
-*** End Patch
