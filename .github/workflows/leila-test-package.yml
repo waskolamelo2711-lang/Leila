@@ -48,6 +48,15 @@ jobs:
         with:
           workspaces: .sandbar-source -> target
 
+      - name: Test texture parking policy prototype
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          rustc --edition=2021 --test standalone/prototypes/texture_parking_policy.rs -o "$env:RUNNER_TEMP\\texture-parking-policy-tests.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not compile texture parking policy tests.' }
+          & "$env:RUNNER_TEMP\\texture-parking-policy-tests.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'Texture parking policy tests failed.' }
+
       - name: Run SandBar tests
         working-directory: .sandbar-source
         shell: pwsh
