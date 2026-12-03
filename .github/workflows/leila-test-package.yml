@@ -48,6 +48,17 @@ jobs:
         with:
           workspaces: .sandbar-source -> target
 
+      - name: Apply selective Darner low-commit warning patch
+        working-directory: .sandbar-source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $patch = Join-Path $env:GITHUB_WORKSPACE 'standalone\\patches\\0001-darner-low-commit-warning.patch'
+          git apply --check $patch
+          if ($LASTEXITCODE -ne 0) { throw 'Darner low-commit patch no longer matches the pinned SandBar source.' }
+          git apply $patch
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply Darner low-commit patch.' }
+
       - name: Run SandBar tests
         working-directory: .sandbar-source
         shell: pwsh
