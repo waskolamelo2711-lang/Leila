@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - agent/sandbar-standalone
+      - agent/sandbar-texture-memory-upgrade
     paths:
       - ".github/workflows/leila-test-package.yml"
       - "standalone/**"
@@ -33,7 +34,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: SandBar-developer/VIctory-SandBar
-          ref: 38c03030cf87d7e94149c45b46fadfb98f4ca3e4
+          ref: a1bc0cc4b8a54ef453e6d6cd4e54d586d2e8dfee
           path: .sandbar-source
           persist-credentials: false
 
@@ -127,7 +128,7 @@ jobs:
           $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
           "SHA256  target/release/victory.exe" | Set-Content -LiteralPath (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii
           "$hash  target/release/victory.exe" | Add-Content -LiteralPath (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii
-          "Built from SandBar source commit 38c03030cf87d7e94149c45b46fadfb98f4ca3e4" | Set-Content -LiteralPath (Join-Path $out 'BUILD-INFO.txt') -Encoding ascii
+          "Built from SandBar source commit a1bc0cc4b8a54ef453e6d6cd4e54d586d2e8dfee" | Set-Content -LiteralPath (Join-Path $out 'BUILD-INFO.txt') -Encoding ascii
           "Executable SHA-256: $hash" | Add-Content -LiteralPath (Join-Path $out 'BUILD-INFO.txt') -Encoding ascii
 
       - name: Update Microsoft Defender signatures and scan package
